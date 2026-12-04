@@ -370,7 +370,11 @@ export default function App() {
               }
               useLocalRelay={prefs.useLocalRelay}
               onToggleLocalRelay={() =>
-                updatePrefs((p) => ({ ...p, useLocalRelay: !p.useLocalRelay }))
+                updatePrefs((p) => ({
+                  ...p,
+                  useLocalRelay: !p.useLocalRelay,
+                  useLocalRelayExplicit: true,
+                }))
               }
               customUserAgent={prefs.customUserAgent}
               corsProxyUrl={prefs.corsProxyUrl}

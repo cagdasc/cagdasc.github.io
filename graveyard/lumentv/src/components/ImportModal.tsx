@@ -106,7 +106,7 @@ export function ImportModal({
     sourceRef?: string
   ) => {
     const playlistId = `pl_${Date.now().toString(36)}`;
-    const parsed = parseM3uContent(rawText, playlistId);
+    const parsed = parseM3uContent(rawText, playlistId, sourceRef);
 
     if (parsed.channels.length === 0) {
       throw new Error(
@@ -265,7 +265,7 @@ export function ImportModal({
         className="w-full px-3 py-2 flex items-center justify-between text-xs text-slate-300 hover:text-white transition-colors"
       >
         <span className="font-medium">
-          Self-Hosted Relay URL (optional)
+          Self-Hosted Relay URL (optional, for static web hosting)
         </span>
         <ChevronDown
           className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
@@ -430,7 +430,7 @@ export function ImportModal({
                         htmlFor="m3u-user-agent"
                         className="block text-xs font-medium text-slate-300"
                       >
-                        Custom User-Agent (optional, local Vite relay)
+                        Custom User-Agent (optional, uses built-in local relay)
                       </label>
                       <input
                         id="m3u-user-agent"
@@ -446,10 +446,9 @@ export function ImportModal({
                   {renderSelfHostedRelayOption('m3u')}
 
                   <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Fetches directly from your browser with zero third-party services.{' '}
                     {localRelayAvailable
-                      ? 'Automatically falls back to your local machine Vite relay if CORS blocks the request.'
-                      : 'If the remote host blocks CORS on static hosting, download the playlist in a new tab and drop it into Local File mode, or run LumenTV locally.'}
+                      ? 'Built-in local relay active: playlists and streams are fetched via 127.0.0.1 on your own machine to avoid browser CORS errors with zero external servers.'
+                      : 'Fetches directly from your browser with zero third-party services. If the remote host blocks CORS on static hosting, download the playlist in a new tab and drop it into Local File mode, or run LumenTV locally.'}
                   </p>
                 </div>
               )}
@@ -628,7 +627,7 @@ export function ImportModal({
                         htmlFor="epg-user-agent"
                         className="block text-xs font-medium text-slate-300"
                       >
-                        Custom User-Agent (optional, local Vite relay)
+                        Custom User-Agent (optional, uses built-in local relay)
                       </label>
                       <input
                         id="epg-user-agent"

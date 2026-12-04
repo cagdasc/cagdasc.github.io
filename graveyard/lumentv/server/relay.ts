@@ -8,6 +8,18 @@ const DEFAULT_USER_AGENT =
   'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAX_REDIRECTS = 10;
 const CONNECT_TIMEOUT_MS = 15000;
+const MAX_SNIFFED_PLAYLIST_BYTES = 8 * 1024 * 1024;
+
+function startsWithExtM3u(chunk: Buffer): boolean {
+  const sample = chunk.subarray(0, 64).toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  return sample.startsWith('#EXTM3U');
+}
+
+interface SniffPipeOptions {
+  sendMediaHeaders: () => boolean;
+  onHlsText: (text: string) => void;
+  signal?: AbortSignal;
+}
 
 interface UpstreamResponse {
   ok: boolean;
@@ -18,6 +30,7 @@ interface UpstreamResponse {
   readBuffer(): Promise<Buffer>;
   readText(): Promise<string>;
   pipeTo(res: ServerResponse, signal?: AbortSignal): Promise<void>;
+  sniffAndPipeTo(res: ServerResponse, options: SniffPipeOptions): Promise<void>;
 }
 
 function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -132,6 +145,71 @@ function wrapFetchResponse(upstream: Response, fallbackUrl: string): UpstreamRes
         }
       } finally {
         signal?.removeEventListener('abort', onAbort);
+      }
+    },
+    async sniffAndPipeTo(res: ServerResponse, opts: SniffPipeOptions) {
+      if (!upstream.body) {
+        opts.sendMediaHeaders();
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      const reader = upstream.body.getReader();
+      const onAbort = () => {
+        reader.cancel().catch(() => {});
+      };
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        let firstChunk: Buffer | null = null;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            firstChunk = Buffer.from(value);
+            break;
+          }
+        }
+
+        if (!firstChunk) {
+          opts.sendMediaHeaders();
+          if (!res.writableEnded) res.end();
+          return;
+        }
+
+        if (startsWithExtM3u(firstChunk)) {
+          const chunks: Buffer[] = [firstChunk];
+          let totalBytes = firstChunk.length;
+          while (totalBytes < MAX_SNIFFED_PLAYLIST_BYTES) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value && value.byteLength > 0) {
+              const buf = Buffer.from(value);
+              totalBytes += buf.length;
+              chunks.push(buf);
+            }
+          }
+          opts.onHlsText(Buffer.concat(chunks).toString('utf8'));
+          return;
+        }
+
+        if (!opts.sendMediaHeaders()) {
+          await reader.cancel().catch(() => {});
+          return;
+        }
+        if (!res.writableEnded) {
+          res.write(firstChunk);
+        }
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!res.writableEnded) {
+            res.write(value);
+          }
+        }
+        if (!res.writableEnded) {
+          res.end();
+        }
+      } finally {
+        opts.signal?.removeEventListener('abort', onAbort);
       }
     },
   };
@@ -283,6 +361,87 @@ function nodeHttpAttempt(
                 resPipe();
               });
               stream.pipe(clientRes, { end: false });
+            });
+          },
+          sniffAndPipeTo(clientRes: ServerResponse, opts: SniffPipeOptions) {
+            return new Promise((resPipe, rejPipe) => {
+              let decided = false;
+              let collectingPlaylist = false;
+              const playlistChunks: Buffer[] = [];
+              let playlistBytes = 0;
+
+              const cleanup = () => {
+                opts.signal?.removeEventListener('abort', onPipeAbort);
+                res.destroy();
+                if (stream !== res) stream.destroy();
+              };
+              const onPipeAbort = () => {
+                cleanup();
+                resPipe();
+              };
+              opts.signal?.addEventListener('abort', onPipeAbort, { once: true });
+
+              const onData = (chunk: Buffer | string) => {
+                const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+                if (buf.length === 0) return;
+
+                if (!decided) {
+                  decided = true;
+                  if (startsWithExtM3u(buf)) {
+                    collectingPlaylist = true;
+                    playlistChunks.push(buf);
+                    playlistBytes += buf.length;
+                    return;
+                  }
+                  if (!opts.sendMediaHeaders()) {
+                    cleanup();
+                    resPipe();
+                    return;
+                  }
+                  if (!clientRes.writableEnded) {
+                    clientRes.write(buf);
+                  }
+                  stream.removeListener('data', onData);
+                  stream.on('end', () => {
+                    opts.signal?.removeEventListener('abort', onPipeAbort);
+                    if (!clientRes.writableEnded) clientRes.end();
+                    resPipe();
+                  });
+                  stream.pipe(clientRes, { end: false });
+                  return;
+                }
+
+                if (collectingPlaylist) {
+                  playlistBytes += buf.length;
+                  if (playlistBytes <= MAX_SNIFFED_PLAYLIST_BYTES) {
+                    playlistChunks.push(buf);
+                  }
+                }
+              };
+
+              stream.on('data', onData);
+              stream.on('error', (err) => {
+                cleanup();
+                rejPipe(err);
+              });
+              res.on('error', (err) => {
+                cleanup();
+                rejPipe(err);
+              });
+              clientRes.on('close', cleanup);
+              stream.on('end', () => {
+                opts.signal?.removeEventListener('abort', onPipeAbort);
+                if (!decided) {
+                  opts.sendMediaHeaders();
+                  if (!clientRes.writableEnded) clientRes.end();
+                  resPipe();
+                  return;
+                }
+                if (collectingPlaylist) {
+                  opts.onHlsText(Buffer.concat(playlistChunks).toString('utf8'));
+                  resPipe();
+                }
+              });
             });
           },
         });
@@ -509,19 +668,53 @@ export async function handleLocalStreamRequest(
       return;
     }
 
-    res.statusCode = upstream.status;
-    if (contentType) res.setHeader('Content-Type', contentType);
-    if (!upstream.contentEncodingHandled) {
-      const contentLength = upstream.getHeader('content-length');
-      if (contentLength) res.setHeader('Content-Length', contentLength);
-      const contentEncoding = upstream.getHeader('content-encoding');
-      if (contentEncoding) res.setHeader('Content-Encoding', contentEncoding);
-    }
-    const contentRange = upstream.getHeader('content-range');
-    if (contentRange) res.setHeader('Content-Range', contentRange);
-    const acceptRanges = upstream.getHeader('accept-ranges');
-    if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+    const sendMediaHeaders = () => {
+      if (/\btext\/html\b/i.test(contentType)) {
+        res.statusCode = 502;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(
+          `Remote stream URL returned an HTML page (HTTP ${upstream.status}) instead of a media stream.`
+        );
+        return false;
+      }
+      res.statusCode = upstream.status;
+      if (contentType) res.setHeader('Content-Type', contentType);
+      if (!upstream.contentEncodingHandled) {
+        const contentLength = upstream.getHeader('content-length');
+        if (contentLength) res.setHeader('Content-Length', contentLength);
+        const contentEncoding = upstream.getHeader('content-encoding');
+        if (contentEncoding) res.setHeader('Content-Encoding', contentEncoding);
+      }
+      const contentRange = upstream.getHeader('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      const acceptRanges = upstream.getHeader('accept-ranges');
+      if (acceptRanges) res.setHeader('Accept-Ranges', acceptRanges);
+      return true;
+    };
 
+    const canSniffHls =
+      upstream.ok &&
+      req.method === 'GET' &&
+      !/^(video|audio|image)\//i.test(contentType);
+
+    if (canSniffHls) {
+      await upstream.sniffAndPipeTo(res, {
+        sendMediaHeaders,
+        onHlsText: (text) => {
+          const rewritten = rewriteHlsPlaylist(text, finalUrl, explicitUa || undefined);
+          res.statusCode = upstream.status;
+          res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(rewritten);
+        },
+        signal: controller.signal,
+      });
+      return;
+    }
+
+    if (!sendMediaHeaders()) {
+      return;
+    }
     await upstream.pipeTo(res, controller.signal);
   } catch (err) {
     if (!res.headersSent) {

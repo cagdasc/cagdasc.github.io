@@ -86,8 +86,10 @@ export async function fetchUrlWithLocalFallback(
     window.location.protocol === 'https:' &&
     /^http:\/\//i.test(url.trim());
 
-  // 1. Direct browser fetch
-  if (!trimmedUa && !isMixedContent) {
+  const localRelayDetected = await probeLocalRelayAvailable();
+
+  // 1. Direct browser fetch (only when NOT running with a local relay, or if local relay isn't present)
+  if (!localRelayDetected && !trimmedUa && !isMixedContent) {
     try {
       const directRes = await fetch(url);
       if (!directRes.ok) {
@@ -107,7 +109,7 @@ export async function fetchUrlWithLocalFallback(
     }
   }
 
-  // 2. Try localhost Vite relay (/__local_fetch)
+  // 2. Try localhost relay (/__local_fetch)
   try {
     const relayRes = await fetch('/__local_fetch', {
       method: 'POST',

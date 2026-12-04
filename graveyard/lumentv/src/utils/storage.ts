@@ -17,7 +17,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   epgDrawerOpen: true,
   sidebarCollapsed: false,
   customUserAgent: '',
-  useLocalRelay: false,
+  useLocalRelay: true,
   corsProxyUrl: '',
 };
 
@@ -197,9 +197,14 @@ export function loadPreferences(): UserPreferences {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return { ...DEFAULT_PREFERENCES };
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
+    const resolvedUseLocalRelay =
+      parsed.useLocalRelayExplicit === true
+        ? Boolean(parsed.useLocalRelay)
+        : parsed.useLocalRelay === true || DEFAULT_PREFERENCES.useLocalRelay;
     return {
       ...DEFAULT_PREFERENCES,
       ...parsed,
+      useLocalRelay: resolvedUseLocalRelay,
       favoriteIds: Array.isArray(parsed.favoriteIds) ? parsed.favoriteIds : [],
       recentIds: Array.isArray(parsed.recentIds) ? parsed.recentIds : [],
     };

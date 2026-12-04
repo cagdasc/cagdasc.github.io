@@ -37,7 +37,11 @@ function hashChannelId(playlistId: string, name: string, url: string, idx: numbe
   return `${playlistId}_${(h >>> 0).toString(36)}_${idx}`;
 }
 
-export function parseM3uContent(content: string, playlistId: string): ParsedM3uResult {
+export function parseM3uContent(
+  content: string,
+  playlistId: string,
+  baseUrl?: string
+): ParsedM3uResult {
   const lines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const channels: Channel[] = [];
   const categorySet = new Set<string>();
@@ -105,17 +109,28 @@ export function parseM3uContent(content: string, playlistId: string): ParsedM3uR
       continue;
     }
 
-    // Stream URL line
-    if (/^(https?:\/\/|rtmp:\/\/|rtsp:\/\/|\/|blob:)/i.test(line)) {
+    // Stream URL line (absolute or relative when baseUrl is known)
+    let resolvedUrl: string | null = null;
+    if (/^(https?:\/\/|rtmp:\/\/|rtsp:\/\/|blob:)/i.test(line)) {
+      resolvedUrl = line;
+    } else if (baseUrl && /^https?:\/\//i.test(baseUrl) && !/^[a-z]+:/i.test(line)) {
+      try {
+        resolvedUrl = new URL(line, baseUrl).toString();
+      } catch {
+        resolvedUrl = null;
+      }
+    }
+
+    if (resolvedUrl) {
       const category = (pendingMeta?.category || pendingGroup || 'Uncategorized').trim() || 'Uncategorized';
       const name = (pendingMeta?.name || `Channel ${channels.length + 1}`).trim();
       categorySet.add(category);
 
       channels.push({
-        id: hashChannelId(playlistId, name, line, channels.length),
+        id: hashChannelId(playlistId, name, resolvedUrl, channels.length),
         playlistId,
         name,
-        streamUrl: line,
+        streamUrl: resolvedUrl,
         logoUrl: pendingMeta?.logoUrl,
         category,
         tvgId: pendingMeta?.tvgId,

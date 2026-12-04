@@ -86,7 +86,7 @@ export function TheaterPlayer({
   const [durationSec, setDurationSec] = useState(0);
   const [logoBroken, setLogoBroken] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [localRelayAvailable, setLocalRelayAvailable] = useState<boolean>(false);
+  const [localRelayAvailable, setLocalRelayAvailable] = useState<boolean | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -134,6 +134,10 @@ export function TheaterPlayer({
       return;
     }
 
+    if (localRelayAvailable === null) {
+      return;
+    }
+
     let cancelled = false;
     setStreamError(null);
     setIsBuffering(true);
@@ -150,10 +154,11 @@ export function TheaterPlayer({
 
     const rawUrl = channel.streamUrl;
     const isDirectVideoFile = /\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(rawUrl);
-    const canRelayStream = localRelayAvailable || Boolean(corsProxyUrl.trim());
+    const isUsingLocalRelay = useLocalRelay && localRelayAvailable === true;
+    const canRelayStream = localRelayAvailable === true || Boolean(corsProxyUrl.trim());
     const url =
       useLocalRelay && canRelayStream
-        ? buildLocalStreamUrl(rawUrl, customUserAgent, corsProxyUrl, localRelayAvailable)
+        ? buildLocalStreamUrl(rawUrl, customUserAgent, corsProxyUrl, localRelayAvailable === true)
         : rawUrl;
     const shouldTryHlsJs = Hls.isSupported() && !isDirectVideoFile;
 
@@ -215,8 +220,12 @@ export function TheaterPlayer({
             return;
           }
           setIsBuffering(false);
+          const httpCode = data.response?.code;
+          const codeSuffix = httpCode ? ` (HTTP ${httpCode})` : '';
           setStreamError(
-            'Unable to load stream. The broadcast URL may be offline or blocked by CORS headers.'
+            isUsingLocalRelay
+              ? `Unable to load stream via local relay${codeSuffix}. Check that the broadcast URL is online and reachable from your machine.`
+              : `Unable to load stream${codeSuffix}. The broadcast URL may be offline or blocked by CORS headers.`
           );
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryTries < 2) {
           mediaRecoveryTries++;
@@ -657,14 +666,14 @@ export function TheaterPlayer({
 
         {/* Actions */}
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          {(localRelayAvailable || Boolean(corsProxyUrl.trim())) && (
+          {(localRelayAvailable === true || Boolean(corsProxyUrl.trim())) && (
             <button
               type="button"
               onClick={onToggleLocalRelay}
               title={
-                localRelayAvailable
-                  ? 'Route stream through your local localhost Vite relay to bypass browser CORS or apply custom User-Agent'
-                  : 'Route stream through your configured custom CORS proxy URL'
+                localRelayAvailable === true
+                  ? 'Routes playback through the built-in localhost relay on your own machine so remote servers cannot block streams with browser CORS errors'
+                  : 'Route stream through your configured self-hosted relay URL'
               }
               className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                 useLocalRelay
@@ -675,12 +684,12 @@ export function TheaterPlayer({
               <Shield className="w-3.5 h-3.5" />
               <span>
                 {useLocalRelay
-                  ? localRelayAvailable
-                    ? 'Relay On'
-                    : 'Proxy On'
-                  : localRelayAvailable
-                    ? 'Local Relay'
-                    : 'CORS Proxy'}
+                  ? localRelayAvailable === true
+                    ? 'Local Relay On'
+                    : 'Self-Hosted Relay On'
+                  : localRelayAvailable === true
+                    ? 'Local Relay Off'
+                    : 'Self-Hosted Relay'}
               </span>
             </button>
           )}
