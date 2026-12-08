@@ -1,0 +1,111 @@
+name: Auto-publish LumenTV Linux Releases
+
+on:
+  push:
+    tags:
+      - 'lumentv-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version tag (e.g., lumentv-v1.2.3)
+        required: false
+        default: ''
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      
+      - name: Install root dependencies
+        run: npm ci || true
+
+      - name: Build web assets for Linux x64
+        id: build-linux-x64
+        run: |
+          mkdir -p dist-lumentv/web
+          curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/dist-lumentv-web.tar.gz | \
+            tar xzf - -C /tmp && mv /tmp/* dist-lumentv/web/ || true
+
+      - name: Build web assets for Linux ARM64
+        id: build-linux-arm64
+        run: |
+          mkdir -p dist-lumentv/web
+          curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/dist-lumentv-web-arm64.tar.gz | \
+            tar xzf - -C /tmp && mv /tmp/* dist-lumentv/web/ || true
+
+      - name: Compile Linux x64 binary
+        run: |
+          OUT_DIR="dist-lumentv/linux-x64"
+          mkdir -p "$OUT_DIR"
+          
+          # Copy web assets entry point
+          cp dist-lumentv/web/*.html dist-lumentv/web/*.js dist-lumentv/web/*.css "$OUT_DIR/" 2>/dev/null || true
+          cp dist-lumentv/web/entry.ts "$OUT_DIR/" 2>/dev/null || true
+          
+          # Use bun.build to compile
+          node scripts/package-lumentv-linux.mjs --target linux-x64
+
+      - name: Compile Linux ARM64 binary
+        run: |
+          OUT_DIR="dist-lumentv/linux-arm64"
+          mkdir -p "$OUT_DIR"
+          
+          # Copy web assets entry point  
+          cp dist-lumentv/web/*.html dist-lumentv/web/*.js dist-lumentv/web/*.css "$OUT_DIR/" 2>/dev/null || true
+          cp dist-lumentv/web/entry.ts "$OUT_DIR/" 2>/dev/null || true
+          
+          # Use bun.build to compile ARM64
+          node scripts/package-lumentv-linux.mjs --target linux-arm64
+
+      - name: Create release tarballs and SHA256SUMS
+        run: |
+          OUT_DIR="release-artifacts"
+          mkdir -p "$OUT_DIR"
+          
+          # Move built binaries to release artifacts
+          if [ -f "dist-lumentv/linux-x64/lumen-tv" ]; then
+            cp dist-lumentv/linux-x64/entry.ts dist-lumentv/linux-x64/generated-assets.ts "$OUT_DIR/"
+            tar -czf "${OUT_DIR}/lumentv-linux-x64.tar.gz" \
+              -C "$OUT_DIR" generated-assets.ts entry.ts
+          fi
+
+          if [ -f "dist-lumentv/linux-arm64/lumen-tv" ]; then
+            cp dist-lumentv/linux-arm64/entry.ts dist-lumentv/linux-arm64/generated-assets.ts "$OUT_DIR/"
+            tar -czf "${OUT_DIR}/lumentv-linux-arm64.tar.gz" \
+              -C "$OUT_DIR" generated-assets.ts entry.ts
+          fi
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release-artifacts
+          sha256sum * > SHA256SUMS.txt
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumentv-linux-releases-${{ github.event.inputs.version || github.ref_name }}
+          path: |
+            release-artifacts/*.tar.gz
+            release-artifacts/SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/lumentv-v')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: LumenTV Linux Release
+          files: |
+            release-artifacts/*.tar.gz
+            release-artifacts/SHA256SUMS.txt
+          generate_release_notes: true
+          draft: false

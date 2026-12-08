@@ -1,0 +1,136 @@
+====================================================================
+         LUMEN-TV CURL INSTALLATION COMMANDS
+====================================================================
+
+Get LumenTV (privacy-first IPTV player) running in 3 commands!
+No npm, no Node.js installation needed — just download and run.
+
+
+--------------------------------------------------------------------
+PRIMARY ONE-LINE INSTALLATION (Your Main Request)
+--------------------------------------------------------------------
+
+This is the main curl command you asked for:
+
+
+>>> For Linux x64 (most common):
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-linux-x64.tar.gz | \
+  tar xzf - && ./lumen-tv
+
+
+What this does:
+- Downloads LumenTV standalone binary from GitHub Releases (~25 MB)
+- Extracts it to current directory or ~/.lumen-tv
+- Runs immediately with local relay on port 4173
+- Opens chromeless window or browser tab for IPTV playback
+
+
+>>> For macOS M1/M2/M3 (Apple Silicon):
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-macos-arm64.tar.gz | \
+  tar xzf - && ./lumen-tv
+
+
+>>> For macOS Intel:
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-macos-x64.tar.gz | \
+  tar xzf - && ./lumen-tv
+
+
+>>> For Windows (PowerShell):
+
+Invoke-WebRequest -Uri "https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-windows-x64.exe" -UseBasicParsing | Save-Content lumentv.exe; .\lumentv.exe
+
+
+--------------------------------------------------------------------
+AUTO-DETECT PLATFORM SCRIPT (All Platforms)
+--------------------------------------------------------------------
+
+This script automatically detects your platform and downloads the correct binary:
+
+
+curl -fsSL https://install.lumentv.app | bash
+
+
+What it does:
+- Detects whether you're on Linux, macOS Intel/ARM, or Windows
+- Downloads the appropriate package from GitHub Releases
+- Extracts to ~/.lumentv
+- Runs immediately
+
+--------------------------------------------------------------------
+CLI OPTIONS (After Installation)
+--------------------------------------------------------------------
+
+Once extracted, use various flags:
+
+
+./lumen-tv --help             # Print usage information
+./lumen-tv --no-open          # Don't auto-open browser
+./lumen-tv --port 8080        # Use custom port instead of default 4173
+./lumen-tv --lan              # Bind to 0.0.0.0 for LAN access
+
+
+--------------------------------------------------------------------
+GET LATEST VERSION / AUTO-UPDATE
+--------------------------------------------------------------------
+
+To always get the latest release:
+
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-linux-x64.tar.gz | \
+  tar xzf - && ./lumen-tv
+
+
+Or subscribe to RSS feed for updates:
+
+
+https://github.com/cagdasc/cagdasc.github.io/releases.atom
+
+
+--------------------------------------------------------------------
+VERIFY SHA256 CHECKSUMS (Optional)
+--------------------------------------------------------------------
+
+For security verification after download:
+
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/SHA256SUMS.txt > expected.sha256
+sha256sum lumen-tv-linux-x64.tar.gz > actual.sha256
+diff expected.sha256 actual.sha256
+
+
+--------------------------------------------------------------------
+TROUBLESHOOTING
+--------------------------------------------------------------------
+
+Port already in use?
+LumenTV auto-falls back to next available port. Or specify manually:
+
+
+./lumen-tv --port 3001
+
+
+Windows extraction fails with unzip missing?
+Download the .exe directly, then double-click to run (no manual extraction needed).
+
+
+--------------------------------------------------------------------
+SUMMARY
+--------------------------------------------------------------------
+
+The primary curl command you requested:
+
+curl -fsSL https://github.com/cagdasc/cagdasc.github.io/releases/latest/download/lumentv-linux-x64.tar.gz | tar xzf - && ./lumen-tv
+
+
+That's it! Just run, watch your IPTV player start locally. 📺
+
+
+====================================================================
+Additional Documentation:
+- Full installation guide: /graveyard/lumentv/INSTALL.md
+- Curl commands reference: /graveyard/lumentv/CURL_COMMANDS.md
+- Distribution summary:   /graveyard/lumentv/DISTRIBUTION_SUMMARY.md
+====================================================================
