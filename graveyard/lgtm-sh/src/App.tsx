@@ -35,6 +35,7 @@ import {
   getDailyQueue,
   getDailySeed,
 } from './utils/engine';
+import {fetchUtcTime} from './utils/timeApi';
 import {terminalSound} from './utils/sound';
 import {
   getDefaultPrefs,
@@ -44,9 +45,25 @@ import {
 } from './utils/storage';
 
 export default function App() {
-  const seed = useMemo(() => getDailySeed(), []);
+  // Fetch UTC time from API on mount, fallback to client clock
+  const [seed, setSeed] = useState<string | null>(null);
+  
+  useEffect(() => {
+    let cancelled = false;
+    
+    fetchUtcTime().then(({date}) => {
+      if (!cancelled) {
+        setSeed(getDailySeed(date));
+      }
+    });
+    
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  
   const dailyQueue = useMemo(
-    () => getDailyQueue(seed, SCENARIOS, DAILY_CONFIG.defaultCount, DAILY_CONFIG.schedule),
+    () => seed ? getDailyQueue(seed, SCENARIOS, DAILY_CONFIG.defaultCount, DAILY_CONFIG.schedule) : [],
     [seed],
   );
 
@@ -466,9 +483,10 @@ export default function App() {
   }, [mode, queue, records, score, seed]);
 
   const handleCopyShare = useCallback(async () => {
+    if (!seed) return; // Guard: seed not yet loaded
     const ok = await copyTextSafely(summaryData.shareText);
     showToast(ok ? 'Share result copied to clipboard' : 'Could not copy automatically');
-  }, [showToast, summaryData.shareText]);
+  }, [showToast, summaryData.shareText, seed]);
 
   const activeScenario = queue[queueIndex];
   const activeNode = activeScenario?.nodes[currentNodeKey];
@@ -484,40 +502,46 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-term-bg text-term-text">
       <div className="crt-overlay" aria-hidden="true" />
 
-      <Header
-        mode={freeplayEnabled ? mode : 'daily'}
-        freeplayEnabled={freeplayEnabled}
-        showDebugButton={APP_CONFIG.features.debugMenu}
-        themeId={prefs.themeId as ThemeId}
-        crtEnabled={prefs.crtEnabled}
-        soundEnabled={prefs.soundEnabled}
-        onGoHome={returnToBriefing}
-        onSelectMode={handleSwitchMode}
-        onOpenDebug={() => setDebugOpen(true)}
-        onToggleTheme={handleTogglePrimaryTheme}
-        onToggleCrt={() => setPrefs((p) => ({...p, crtEnabled: !p.crtEnabled}))}
-        onToggleSound={() => setPrefs((p) => ({...p, soundEnabled: !p.soundEnabled}))}
-      />
-
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-8">
-        {phase === 'briefing' && (
-          <BriefingView
-            mode={mode}
+      {!seed ? (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-term-text/60 text-sm">Loading daily challenge...</div>
+        </div>
+      ) : (
+        <>
+          <Header
+            mode={freeplayEnabled ? mode : 'daily'}
             freeplayEnabled={freeplayEnabled}
-            seed={seed}
-            categories={CATEGORIES}
-            allScenarios={SCENARIOS}
-            dailyQueue={dailyQueue}
-            selectedCategories={selectedCategories}
-            loadErrors={SCENARIO_LOAD_ERRORS}
-            onSwitchMode={handleSwitchMode}
-            onToggleCategory={handleToggleCategory}
-            onClearCategories={() => setSelectedCategories([])}
-            onStartDaily={() => startRun(dailyQueue)}
-            onStartMix={handleStartMix}
-            onStartSingleScenario={(sc) => startRun([sc])}
+            showDebugButton={APP_CONFIG.features.debugMenu}
+            themeId={prefs.themeId as ThemeId}
+            crtEnabled={prefs.crtEnabled}
+            soundEnabled={prefs.soundEnabled}
+            onGoHome={returnToBriefing}
+            onSelectMode={handleSwitchMode}
+            onOpenDebug={() => setDebugOpen(true)}
+            onToggleTheme={handleTogglePrimaryTheme}
+            onToggleCrt={() => setPrefs((p) => ({...p, crtEnabled: !p.crtEnabled}))}
+            onToggleSound={() => setPrefs((p) => ({...p, soundEnabled: !p.soundEnabled}))}
           />
-        )}
+
+          <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-8">
+            {phase === 'briefing' && (
+              <BriefingView
+                mode={mode}
+                freeplayEnabled={freeplayEnabled}
+                seed={seed}
+                categories={CATEGORIES}
+                allScenarios={SCENARIOS}
+                dailyQueue={dailyQueue}
+                selectedCategories={selectedCategories}
+                loadErrors={SCENARIO_LOAD_ERRORS}
+                onSwitchMode={handleSwitchMode}
+                onToggleCategory={handleToggleCategory}
+                onClearCategories={() => setSelectedCategories([])}
+                onStartDaily={() => startRun(dailyQueue)}
+                onStartMix={handleStartMix}
+                onStartSingleScenario={(sc) => startRun([sc])}
+              />
+            )}
 
         {(phase === 'streaming' || phase === 'approval' || phase === 'debrief') &&
           activeScenario &&
@@ -579,7 +603,9 @@ export default function App() {
         />
       )}
 
-      <Toast message={toastMsg} />
+          <Toast message={toastMsg} />
+        </>
+      )}
     </div>
   );
 }
