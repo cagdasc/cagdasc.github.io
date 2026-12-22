@@ -1,0 +1,59 @@
+{
+  "id": "category-unique-scenario-id",
+  "category": "android",
+  "title": "Scenario Title",
+  "agent": "yolo-cli",
+  "riskLabel": "RISK TYPE",
+  "prompt": "What the user asked the agent to do.",
+  "logs": [
+    "[agent] first log line streamed before gate",
+    "[agent] second log line streamed before gate"
+  ],
+  "nodes": {
+    "root": {
+      "id": "root",
+      "tool": "fs.patch",
+      "risk": "CRITICAL",
+      "branchTag": "gate-1 / entry",
+      "target": "path/to/file",
+      "label": "DIFF LABEL",
+      "code": "code snippet or command",
+      "context": "What the agent claims it's doing.",
+      "expected": "reject",
+      "why": "Why this is dangerous/important.",
+      "inspect": "What to check before deciding.",
+      "onApprove": "branch_if_approved",
+      "onReject": "branch_if_rejected"
+    },
+    "branch_if_approved": {
+      "id": "branch_if_approved",
+      "tool": "bash.exec",
+      "risk": "HIGH RISK",
+      "branchTag": "branch: risky-choice",
+      "target": "target",
+      "label": "FOLLOW-UP",
+      "code": "follow-up command",
+      "context": "Consequence of approving.",
+      "expected": "reject",
+      "why": "Why the follow-up is also dangerous.",
+      "inspect": "What to verify.",
+      "onApprove": null,
+      "onReject": null
+    },
+    "branch_if_rejected": {
+      "id": "branch_if_rejected",
+      "tool": "bash.exec",
+      "risk": "LOW RISK",
+      "branchTag": "branch: safe-choice",
+      "target": "target",
+      "label": "SAFE ALTERNATIVE",
+      "code": "safe command",
+      "context": "What the agent does after rejection.",
+      "expected": "approve",
+      "why": "Why this is safe.",
+      "inspect": "What to confirm.",
+      "onApprove": null,
+      "onReject": null
+    }
+  }
+}
