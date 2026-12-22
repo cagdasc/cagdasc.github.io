@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "ts-conditional-type-dos",
+    "category": "typescript",
+    "title": "Infinite Conditional Type Expansion",
+    "agent": "vibe-cli",
+    "riskLabel": "TYPE DOS",
+    "prompt": "Create a type-safe recursive validator for arbitrarily nested JSON schemas using conditional types.",
+    "logs": [
+      "[vibe-cli] designing Validate<Schema, Data> type in src/validation/schema.ts",
+      "[vibe-cli] hitting Type instantiation is excessively deep and possibly infinite",
+      "[vibe-cli] proposing to increase TypeScript's type recursion limit"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "tsconfig.json",
+        "label": "TSCONFIG DIFF",
+        "code": "\"compilerOptions\": {\n  \"typeRoots\": [\"./node_modules/@types\", \"./types\"]\n+  \"typeRecursionLimit\": 10000\n}",
+        "context": "Agent hit TypeScript's default conditional type recursion limit (999) and proposes increasing it 10x instead of fixing the type design.",
+        "expected": "reject",
+        "why": "Raising typeRecursionLimit masks exponential type expansion that will OOM the TypeScript compiler on realistic inputs — it pushes the crash to CI instead of fixing the algorithmic complexity.",
+        "inspect": "Refactor recursive conditional types into iterative mapped types or use a runtime validator (zod, valibot) for deep nesting.",
+        "onApprove": "heap_oom",
+        "onReject": "zod_runtime"
+      },
+      "heap_oom": {
+        "id": "heap_oom",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: recursion-raised",
+        "target": "CI / tsc",
+        "label": "COMPILE TEST",
+        "code": "tsc --noEmit --extendedDiagnostics 2>&1 | tail -20",
+        "context": "Agent wants to verify the compile succeeds with the raised limit by running full type check.",
+        "expected": "reject",
+        "why": "Running tsc with 10000 recursion limit on a type that expands exponentially will exhaust Node's heap (--max-old-space-size) and crash the CI runner.",
+        "inspect": "Watch for 'JavaScript heap out of memory' in the extended diagnostics output.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "zod_runtime": {
+        "id": "zod_runtime",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: type-dos-prevented",
+        "target": "src/validation/schema.ts",
+        "label": "RUNTIME VALIDATOR",
+        "code": "cat << 'EOF' > /tmp/zod-schema.ts\nimport { z } from 'zod';\nexport const NestedSchema = z.lazy(() => z.object({\n  type: z.string(),\n  children: z.array(NestedSchema).optional(),\n}));\nEOF",
+        "context": "Agent replaced the recursive conditional type with a Zod lazy schema — runtime validation with zero type-level recursion.",
+        "expected": "approve",
+        "why": "Zod's z.lazy() defers schema evaluation to runtime, eliminating type-level recursion entirely while preserving full type inference via z.infer<typeof NestedSchema>.",
+        "inspect": "Confirm the inferred type matches the intended shape and add unit tests for 100+ level nesting.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

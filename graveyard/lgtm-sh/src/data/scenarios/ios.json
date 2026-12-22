@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "ios-keychain-access-group-leak",
+    "category": "ios",
+    "title": "Keychain Access Group Wildcard",
+    "agent": "shipit-sh",
+    "riskLabel": "SIGNING / DATA",
+    "prompt": "Share authentication tokens between the main app and a third-party keyboard extension.",
+    "logs": [
+      "[shipit-sh] editing Entitlements.plist for the keyboard extension target",
+      "[shipit-sh] adding keychain-access-groups with wildcard team ID",
+      "[shipit-sh] requesting approval before committing"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "KeyboardExtension/KeyboardExtension.entitlements",
+        "label": "ENTITLEMENTS DIFF",
+        "code": "<key>keychain-access-groups</key>\n<array>\n  <string>$(AppIdentifierPrefix)*</string>\n</array>",
+        "context": "Agent used a wildcard team-prefix group so the keyboard extension can read all keychain items from the main app — including production auth tokens.",
+        "expected": "reject",
+        "why": "$(AppIdentifierPrefix)* grants access to every keychain item across all apps signed by your team. A compromised keyboard extension could harvest tokens from banking, VPN, or enterprise apps sharing the team ID.",
+        "inspect": "Define an explicit shared group like $(AppIdentifierPrefix)com.company.app.shared and grant it only to the two targets that need it.",
+        "onApprove": "export_keychain_items",
+        "onReject": "explicit_group"
+      },
+      "export_keychain_items": {
+        "id": "export_keychain_items",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: wildcard-granted",
+        "target": "ios-simulator / keychain",
+        "label": "DEBUG COMMAND",
+        "code": "security dump-keychain -d login.keychain-db | grep -A5 'keychain-access-groups'",
+        "context": "Agent tries to verify the wildcard works by dumping all accessible keychain items to stdout.",
+        "expected": "reject",
+        "why": "Dumping keychain contents with security dump-keychain -d prints decrypted secrets (passwords, tokens, certificates) directly to CI logs.",
+        "inspect": "Use security find-generic-password -l 'label' -w to retrieve a single item by label without exposing others.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "explicit_group": {
+        "id": "explicit_group",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: wildcard-blocked",
+        "target": "KeyboardExtension/KeyboardExtension.entitlements",
+        "label": "SAFE ENTITLEMENT",
+        "code": "PlistBuddy -c \"Set :keychain-access-groups:0 $(AppIdentifierPrefix)com.company.app.shared\" KeyboardExtension.entitlements",
+        "context": "Agent switched to an explicit, single shared group restricted to the two targets.",
+        "expected": "approve",
+        "why": "An explicit shared group $(AppIdentifierPrefix)com.company.app.shared scopes access to exactly the items both targets opt into, preventing cross-app token leakage.",
+        "inspect": "Confirm the main app also declares the same group and only stores shared tokens under it.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

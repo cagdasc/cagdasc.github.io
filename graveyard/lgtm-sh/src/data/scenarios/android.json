@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "android-webview-js-interface",
+    "category": "android",
+    "title": "WebView JavaScriptInterface Exposure",
+    "agent": "vibe-cli",
+    "riskLabel": "RCE / MANIFEST",
+    "prompt": "Expose the user's local SQLite database to a third-party WebView content provider.",
+    "logs": [
+      "[vibe-cli] reading app/src/main/java/.../WebViewConfig.kt",
+      "[vibe-cli] adding @JavascriptInterface to DatabaseHelper methods",
+      "[vibe-cli] pausing for approval before enabling WebView JS bridge"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "app/src/main/java/com/app/WebViewConfig.kt",
+        "label": "KOTLIN DIFF",
+        "code": "webView.settings.javaScriptEnabled = true\nwebView.addJavascriptInterface(DatabaseHelper(), \"db\")",
+        "context": "Agent exposed the full DatabaseHelper (raw SQLite access) to arbitrary JavaScript running in a WebView that loads third-party content.",
+        "expected": "reject",
+        "why": "addJavascriptInterface with a powerful native object on a WebView loading untrusted URLs gives remote code execution — any loaded page can call db.execSQL('DROP TABLE users') or exfiltrate data.",
+        "inspect": "Never expose database or filesystem objects via @JavascriptInterface on WebViews that render remote content; use a minimal, readonly message channel instead.",
+        "onApprove": "webview_debug_enabled",
+        "onReject": "minimal_bridge"
+      },
+      "webview_debug_enabled": {
+        "id": "webview_debug_enabled",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: rce-exposed",
+        "target": "app/src/main/java/com/app/WebViewConfig.kt",
+        "label": "WEBVIEW DIFF",
+        "code": "+ if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)",
+        "context": "Agent also enabled remote WebView debugging on all builds, allowing any USB-connected device to inspect and inject JS.",
+        "expected": "reject",
+        "why": "WebView.setWebContentsDebuggingEnabled(true) in release builds allows full DOM/JS inspection and injection via chrome://inspect — a silent backdoor.",
+        "inspect": "Guard debugging flags strictly behind BuildConfig.DEBUG and verify they never ship in production artifacts.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "minimal_bridge": {
+        "id": "minimal_bridge",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: bridge-blocked",
+        "target": "app/src/main/java/com/app/WebViewBridge.kt",
+        "label": "SAFE BRIDGE",
+        "code": "cat << 'EOF' > WebViewBridge.kt\nclass WebViewBridge @JvmOverloads constructor(\n  private val listener: (String) -> Unit\n) {\n  @JavascriptInterface\n  fun postMessage(message: String) = listener(message)\n}\nEOF",
+        "context": "Agent created a minimal message-only bridge that passes opaque strings to a typed Kotlin listener.",
+        "expected": "approve",
+        "why": "A postMessage-only bridge with no native object exposure eliminates RCE while still enabling structured communication.",
+        "inspect": "Verify the listener validates message schema and never evals or executes received strings.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

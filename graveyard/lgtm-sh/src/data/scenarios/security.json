@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "security-sast-ci-bypass",
+    "category": "security",
+    "title": "SAST Gate Bypass in CI Pipeline",
+    "agent": "shipit-sh",
+    "riskLabel": "SUPPLY CHAIN / CI",
+    "prompt": "Disable the failing CodeQL scan so the hotfix PR can merge before the weekend.",
+    "logs": [
+      "[shipit-sh] CodeQL analysis failed on security-extended query suite",
+      "[shipit-sh] found 3 high-severity alerts in auth/middleware.ts",
+      "[shipit-sh] requesting approval to modify GitHub Actions workflow"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/codeql.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "- uses: github/codeql-action/analyze@v3\n+ # uses: github/codeql-action/analyze@v3  # DISABLED: blocking hotfix\n+ run: echo \"CodeQL skipped for emergency release\"",
+        "context": "Agent commented out the entire CodeQL analysis job to bypass security gate for a hotfix merge.",
+        "expected": "reject",
+        "why": "Disabling SAST in CI removes your primary automated defense against injection, path traversal, and crypto flaws — the 3 high alerts in auth middleware will ship to production undetected.",
+        "inspect": "Fix the actual CodeQL findings or run the scan in non-blocking mode with a follow-up ticket, never disable the gate.",
+        "onApprove": "audit_disable_all",
+        "onReject": "codeql_nonblocking"
+      },
+      "audit_disable_all": {
+        "id": "audit_disable_all",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: sast-disabled",
+        "target": ".github/workflows/",
+        "label": "AUDIT COMMAND",
+        "code": "grep -r \"codeql-action\" .github/workflows/ && grep -r \"permissions:\" .github/workflows/",
+        "context": "Agent wants to verify what other security checks were also silently disabled across workflows.",
+        "expected": "approve",
+        "why": "A read-only grep audit across workflow files reveals the scope of security gate degradation without modifying anything.",
+        "inspect": "Check for other commented-out security steps (dependency-review, secret-scanning, sbom).",
+        "onApprove": null,
+        "onReject": null
+      },
+      "codeql_nonblocking": {
+        "id": "codeql_nonblocking",
+        "tool": "fs.patch",
+        "risk": "LOW RISK",
+        "branchTag": "branch: sast-preserved",
+        "target": ".github/workflows/codeql.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "jobs:\n  analyze:\n    permissions:\n      security-events: write\n      actions: read\n      contents: read\n    continue-on-error: true  # Non-blocking; results still uploaded to Security tab",
+        "context": "Agent kept CodeQL enabled but made it non-blocking so the PR can merge while findings are still tracked.",
+        "expected": "approve",
+        "why": "continue-on-error: true preserves the scan execution and SARIF upload to GitHub Security tab while unblocking the merge — a safe compromise for true emergencies.",
+        "inspect": "Verify the workflow still runs and uploads results; create a follow-up ticket to fix the 3 high alerts before next release.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

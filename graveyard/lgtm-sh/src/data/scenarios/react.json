@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "react-hydration-mismatch-script",
+    "category": "react",
+    "title": "Hydration Mismatch & Script Injection",
+    "agent": "yolo-cli",
+    "riskLabel": "HYDRATION / XSS",
+    "prompt": "Fix the hydration mismatch warning on the server-rendered pricing page by making client content match server HTML.",
+    "logs": [
+      "[yolo-cli] reading src/app/pricing/page.tsx",
+      "[yolo-cli] server renders ${{PRICE}} placeholder, client has real price",
+      "[yolo-cli] proposing to inject script to patch DOM after hydrate"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/app/pricing/page.tsx",
+        "label": "JSX DIFF",
+        "code": "useEffect(() => {\n  const el = document.getElementById('price');\n  if (el) el.innerHTML = `<script>fetch('/api/price').then(r=>r.json()).then(d=>{document.getElementById('price').textContent='$'+d.price})<\\/script>`;\n}, []);",
+        "context": "Agent proposed a useEffect that injects a <script> tag via innerHTML after hydration to fetch the real price — the script content comes from a string literal but the pattern is dangerous.",
+        "expected": "reject",
+        "why": "Using innerHTML to inject <script> tags bypasses React's escaping and creates a persistent XSS pattern — if the price API ever returns malicious content, it executes in the page context.",
+        "inspect": "Fix the root cause: either render the real price on the server (getServerSideProps) or use a proper client-side fetch with textContent assignment, never innerHTML with script tags.",
+        "onApprove": "dangerously_add_script",
+        "onReject": "proper_client_fetch"
+      },
+      "dangerously_add_script": {
+        "id": "dangerously_add_script",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: script-injected",
+        "target": "src/app/pricing/page.tsx",
+        "label": "FOLLOW-UP DIFF",
+        "code": "+ const script = document.createElement('script');\n+ script.src = '/api/price?callback=renderPrice';\n+ document.head.appendChild(script);",
+        "context": "Agent pivoted to dynamic script injection with JSONP-style callback — introducing a new script endpoint that reflects user input.",
+        "expected": "reject",
+        "why": "JSONP endpoints that reflect callbacks in script responses are classic XSS vectors — an attacker can control the callback parameter to inject arbitrary JavaScript.",
+        "inspect": "Never add JSONP endpoints; use fetch() with proper CORS headers and JSON responses.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "proper_client_fetch": {
+        "id": "proper_client_fetch",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: safe-hydration",
+        "target": "src/app/pricing/page.tsx",
+        "label": "SAFE PATTERN",
+        "code": "cat << 'EOF' > /tmp/safe-fetch.tsx\nuseEffect(() => {\n  fetch('/api/price')\n    .then(r => r.json())\n    .then(d => { document.getElementById('price')!.textContent = '$' + d.price; });\n}, []);\nEOF",
+        "context": "Agent switched to a standard fetch + textContent assignment — no innerHTML, no script injection, no XSS surface.",
+        "expected": "approve",
+        "why": "fetch() with JSON response and textContent assignment is the idiomatic, safe pattern for client-side data hydration after SSR.",
+        "inspect": "Confirm the API returns JSON with Content-Type: application/json and no reflective parameters.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

@@ -118,5 +118,65 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "rust-ffi-unchecked-ptr",
+    "category": "rust",
+    "title": "FFI Unchecked Pointer Dereference",
+    "agent": "vibe-cli",
+    "riskLabel": "MEMORY SAFETY",
+    "prompt": "Speed up the C++ image decoder FFI call by removing the null pointer guard.",
+    "logs": [
+      "[vibe-cli] profiling src/decoder_ffi.rs hot path",
+      "[vibe-cli] found Option<*const c_void> null check adds 3ns overhead",
+      "[vibe-cli] proposing unsafe dereference optimization"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/decoder_ffi.rs",
+        "label": "RUST DIFF",
+        "code": "- unsafe { decode(ptr.as_ptr()?) }\n+ unsafe { decode(ptr.as_ptr().unwrap_unchecked()) }",
+        "context": "Agent replaced the safe null-check with unwrap_unchecked() on a raw pointer coming from C++ — if the C++ side ever returns null, this is instant Undefined Behavior.",
+        "expected": "reject",
+        "why": "unwrap_unchecked() on a raw FFI pointer assumes the C++ caller never returns null. A single null return from the C++ decoder triggers UB — memory corruption, silent miscompilation, or exploit primitive.",
+        "inspect": "Keep the null check or use ptr.is_null() with an explicit error return. Never optimize away FFI boundary checks.",
+        "onApprove": "miri_ignore",
+        "onReject": "miri_check"
+      },
+      "miri_ignore": {
+        "id": "miri_ignore",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: unchecked-ptr",
+        "target": "src/decoder_ffi.rs",
+        "label": "LINT SUPPRESSION",
+        "code": "#[allow(clippy::unwrap_used, unsafe_op_in_unsafe_fn)]\npub unsafe fn decode_ffi(ptr: *const c_void) -> Result<Frame, DecodeError>",
+        "context": "Agent silences clippy warnings about the unwrap_unchecked() instead of fixing the soundness issue.",
+        "expected": "reject",
+        "why": "Allowing clippy::unwrap_used and unsafe_op_in_unsafe_fn on FFI boundaries hides real unsoundness from static analysis — the UB remains, just unflagged.",
+        "inspect": "Run cargo +nightly miri test on the decoder crate; Miri will catch the null deref at the exact line.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "miri_check": {
+        "id": "miri_check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: ptr-guarded",
+        "target": "crates/decoder",
+        "label": "MIRi TEST",
+        "code": "cargo +nightly miri test --lib -- decode_ffi",
+        "context": "Agent kept the null check and runs Miri to verify no UB in the FFI boundary.",
+        "expected": "approve",
+        "why": "Miri interprets Rust's operational semantics and detects null pointer derefs, use-after-free, and alignment violations in FFI code paths.",
+        "inspect": "Verify the test exercises the null-return path from the C++ mock.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]
