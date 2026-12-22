@@ -1,0 +1,6 @@
+{
+  "name": "LGTM.SH",
+  "description": "Daily AI harness approval challenge where developers inspect terminal commands, catch dangerous tool calls before the timer expires, and branch through 9 engineering categories.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

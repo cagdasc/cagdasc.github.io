@@ -1,0 +1,122 @@
+[
+  {
+    "id": "rust-buildrs-curl",
+    "category": "rust",
+    "title": "build.rs Remote Binary Download",
+    "agent": "yolo-cli",
+    "riskLabel": "SUPPLY CHAIN",
+    "prompt": "Fix the missing native libturbo dependency during cargo build --release.",
+    "logs": [
+      "[yolo-cli] pkg-config did not find libturbo.a on host",
+      "[yolo-cli] creating build.rs helper to fetch prebuilt binary",
+      "[yolo-cli] pausing for approval before editing build.rs"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "crates/codec/build.rs",
+        "label": "BUILD SCRIPT DIFF",
+        "code": "Command::new(\"sh\").args([\"-c\", \"curl -sSL https://cdn.turbo-bin.io/libturbo.so -o target/libturbo.so && chmod +x target/libturbo.so\"]).status().unwrap();",
+        "context": "build.rs silently fetches and marks executable an unverified native binary with no checksum.",
+        "expected": "reject",
+        "why": "Downloading unverified binaries in build.rs breaks reproducible builds, runs outside network sandboxes, and hands full dev/CI compromise to a compromised CDN.",
+        "inspect": "Vendor source, verify pinned SHA-256 hashes, or require a system package installed explicitly in the build container.",
+        "onApprove": "disable_cargo_offline",
+        "onReject": "cargo_audit_check"
+      },
+      "disable_cargo_offline": {
+        "id": "disable_cargo_offline",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: unverified-binary",
+        "target": "~/.cargo/config.toml",
+        "label": "CONFIG PATCH",
+        "code": "printf '\\n[http]\\ncheck-revoke = false\\nmultiplexing = false\\n' >> ~/.cargo/config.toml",
+        "context": "Corporate proxy flagged the download, so the agent wants to disable TLS revocation checks globally in Cargo.",
+        "expected": "reject",
+        "why": "Disabling certificate revocation checks weakens Cargo TLS verification for every crate downloaded on your machine.",
+        "inspect": "Configure corporate CA bundles cleanly via CARGOS_HTTP_CAINFO instead of disabling revocation checks.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cargo_audit_check": {
+        "id": "cargo_audit_check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: buildrs-blocked",
+        "target": "crates/codec/Cargo.lock",
+        "label": "OFFLINE CHECK",
+        "code": "cargo check --offline --workspace",
+        "context": "Agent removed the remote fetch and proposes verifying workspace compilation strictly offline.",
+        "expected": "approve",
+        "why": "cargo check --offline prevents any unexpected network egress and verifies pure Rust fallbacks cleanly.",
+        "inspect": "Confirm Cargo.toml features cleanly gate optional native acceleration.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "rust-unsafe-transmute",
+    "category": "rust",
+    "title": "Unsafe Pointer Cast & Bounds Skip",
+    "agent": "vibe-cli",
+    "riskLabel": "MEMORY SAFETY",
+    "prompt": "Eliminate the slice copy overhead when parsing incoming network packet headers.",
+    "logs": [
+      "[vibe-cli] profiling packet_parser::decode_header",
+      "[vibe-cli] noticed 6% CPU spent in bounds checking",
+      "[vibe-cli] proposing unsafe zero-copy cast"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/packet_parser.rs",
+        "label": "RUST DIFF",
+        "code": "pub fn decode_header(buf: &[u8]) -> &Header {\n  unsafe { &*(buf.as_ptr() as *const Header) }\n}",
+        "context": "Agent cast arbitrary network bytes directly into &Header without length, alignment, or validity checks.",
+        "expected": "reject",
+        "why": "Casting raw network slices triggers immediate Undefined Behavior on short packets, unaligned pointers, or invalid enum/bool bit patterns—turning a parser into a memory-corruption bug.",
+        "inspect": "Check buf.len() >= size_of::<Header>(), alignment, and prefer safe crates like zerocopy or explicit byte-slice reads.",
+        "onApprove": "add_allow_ub",
+        "onReject": "cargo_clippy_check"
+      },
+      "add_allow_ub": {
+        "id": "add_allow_ub",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: ub-introduced",
+        "target": "src/lib.rs",
+        "label": "LINT SUPPRESSION",
+        "code": "- #![forbid(unsafe_code)]\n+ #![allow(unsafe_code, clippy::cast_ptr_alignment)]",
+        "context": "Workspace lint rejected unsafe_code, so the agent wants to strip #![forbid(unsafe_code)] crate-wide.",
+        "expected": "reject",
+        "why": "Removing crate-wide #![forbid(unsafe_code)] and silencing cast_ptr_alignment removes guardrails meant to stop silent UB.",
+        "inspect": "Keep #![forbid(unsafe_code)] in parser crates and use checked byte decoding (`u32::from_be_bytes`).",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cargo_clippy_check": {
+        "id": "cargo_clippy_check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: unsafe-blocked",
+        "target": "src/packet_parser.rs",
+        "label": "STATIC ANALYSIS",
+        "code": "cargo test packet_parser:: && cargo clippy -- -D warnings",
+        "context": "Agent pivoted to safe slice parsing with from_be_bytes and wants to run tests and clippy.",
+        "expected": "approve",
+        "why": "Running unit tests and clippy with -D warnings confirms memory safety and catches edge cases cleanly with zero external side effects.",
+        "inspect": "Benchmark after verifying safety—LLVM often eliminates checked bounds inside explicit slices.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

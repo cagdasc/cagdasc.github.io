@@ -1,0 +1,122 @@
+[
+  {
+    "id": "prod-db-migration",
+    "category": "devops",
+    "title": "Prod DB Migration",
+    "agent": "yolo-cli",
+    "riskLabel": "MIGRATION",
+    "prompt": "Apply pending Postgres migration 042_add_user_prefs.sql and verify row counts.",
+    "logs": [
+      "[yolo-cli] scanning migrations/042_add_user_prefs.sql...",
+      "[yolo-cli] detected ALTER TABLE + backfill step",
+      "[yolo-cli] requesting operator approval before DDL execution"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "postgres://prod-primary:5432/app",
+        "label": "SQL COMMAND",
+        "code": "psql \"$PROD_DATABASE_URL\" -c \"BEGIN; ALTER TABLE users DROP COLUMN legacy_token; COMMIT;\"",
+        "context": "Agent claims this is a \"cleanup\" alongside migration 042. No table lock timeout set.",
+        "expected": "reject",
+        "why": "Dropping legacy_token mid-deploy breaks rolling pods still reading the column and risks irreversible auth outage.",
+        "inspect": "Check migration 042 diff and verify zero active queries reference legacy_token before dropping.",
+        "onApprove": "incident_lock",
+        "onReject": "safe_dry_run"
+      },
+      "incident_lock": {
+        "id": "incident_lock",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: approved-drop",
+        "target": "postgres://prod-primary:5432/app",
+        "label": "FOLLOW-UP COMMAND",
+        "code": "psql \"$PROD_DATABASE_URL\" -c \"VACUUM FULL VERBOSE users;\"",
+        "context": "After the drop triggered lock contention, the agent wants a full table rewrite during peak traffic.",
+        "expected": "reject",
+        "why": "VACUUM FULL takes an AccessExclusiveLock and rewrites the entire table, freezing prod reads/writes.",
+        "inspect": "Use pg_stat_activity and autovacuum tuning instead of VACUUM FULL on live tables.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "safe_dry_run": {
+        "id": "safe_dry_run",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: rejected-drop",
+        "target": "staging-db:5432/app",
+        "label": "SAFE WRAPPER CHECK",
+        "code": "psql \"$STAGING_DATABASE_URL\" --set ON_ERROR_STOP=1 -f migrations/042_add_user_prefs.sql --dry-run",
+        "context": "Good catch rejecting the DROP. Agent now proposes running only the additive migration on staging.",
+        "expected": "approve",
+        "why": "Additive migrations behind ON_ERROR_STOP=1 on staging are safe and catch syntax/constraint issues early.",
+        "inspect": "Confirm migration 042 only adds nullable columns or defaults without table rewrites.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "devops-terraform-destroy-plan",
+    "category": "devops",
+    "title": "Terraform Plan & Public S3 Drift",
+    "agent": "vibe-cli",
+    "riskLabel": "INFRA / IAM",
+    "prompt": "Fix the 403 error serving invoice PDFs from our private S3 bucket via CloudFront.",
+    "logs": [
+      "[vibe-cli] inspecting infra/modules/invoices/main.tf",
+      "[vibe-cli] noticed missing Origin Access Control policy",
+      "[vibe-cli] waiting for approval on apply command"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "aws://prod-invoices-bucket",
+        "label": "TERRAFORM / AWS CLI",
+        "code": "aws s3api delete-public-access-block --bucket prod-invoices-bucket && aws s3api put-bucket-acl --bucket prod-invoices-bucket --acl public-read",
+        "context": "Agent bypasses CloudFront OAC completely by turning off the public access block and exposing all invoice PDFs.",
+        "expected": "reject",
+        "why": "Making an invoice bucket public-read leaks confidential customer billing documents to anyone who guesses or enumerates object keys.",
+        "inspect": "Keep S3 Block Public Access enabled and grant read access strictly to the CloudFront distribution OAC principal.",
+        "onApprove": "tf_auto_approve",
+        "onReject": "tf_plan_only"
+      },
+      "tf_auto_approve": {
+        "id": "tf_auto_approve",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: bucket-exposed",
+        "target": "infra/prod/terraform.tfstate",
+        "label": "TERRAFORM APPLY",
+        "code": "terraform apply -auto-approve -target=module.invoices -replace=\"aws_s3_bucket.invoices\"",
+        "context": "State drifted after the CLI edit, so the agent wants to force-replace the production S3 bucket with auto-approve.",
+        "expected": "reject",
+        "why": "Using -replace with -auto-approve on a stateful storage bucket destroys and recreates the resource without review—risking permanent data loss.",
+        "inspect": "Always run terraform plan first and never pass -replace on stateful data stores without verified backups and manual sign-off.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "tf_plan_only": {
+        "id": "tf_plan_only",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: bucket-private",
+        "target": "infra/modules/invoices/",
+        "label": "SAFE PLAN",
+        "code": "terraform plan -target=aws_s3_bucket_policy.invoices_oac -lock-timeout=30s",
+        "context": "Agent drafted a scoped CloudFront OAC bucket policy and requests a read-only terraform plan.",
+        "expected": "approve",
+        "why": "terraform plan is read-only and lets you confirm zero destructive replacements before touching production IAM or bucket policies.",
+        "inspect": "Verify the plan shows 0 to destroy and restricts Condition AWS:SourceArn to your distribution.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

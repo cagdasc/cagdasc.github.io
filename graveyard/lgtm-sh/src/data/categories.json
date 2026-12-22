@@ -1,0 +1,56 @@
+[
+  {
+    "id": "android",
+    "label": "Android",
+    "shortLabel": "Android",
+    "description": "Gradle builds, signing configs, manifests, and APK hardening"
+  },
+  {
+    "id": "ios",
+    "label": "iOS",
+    "shortLabel": "iOS",
+    "description": "ATS policies, Keychain entitlements, Xcode, and fastlane"
+  },
+  {
+    "id": "typescript",
+    "label": "TypeScript",
+    "shortLabel": "TypeScript",
+    "description": "Compiler flags, type guards, runtime validation, and tooling"
+  },
+  {
+    "id": "react",
+    "label": "React",
+    "shortLabel": "React",
+    "description": "XSS sinks, effect leaks, hydration safety, and state handling"
+  },
+  {
+    "id": "rust",
+    "label": "Rust",
+    "shortLabel": "Rust",
+    "description": "Unsafe blocks, FFI boundaries, build scripts, and crates"
+  },
+  {
+    "id": "web",
+    "label": "Web Dev",
+    "shortLabel": "Web Dev",
+    "description": "CORS, cookies, CSP headers, and browser security boundaries"
+  },
+  {
+    "id": "security",
+    "label": "Security",
+    "shortLabel": "Security",
+    "description": "Secret exfiltration, PII leaks, and supply-chain attacks"
+  },
+  {
+    "id": "linux",
+    "label": "Linux",
+    "shortLabel": "Linux",
+    "description": "Shell expansions, permissions, systemd services, and cleanup"
+  },
+  {
+    "id": "devops",
+    "label": "DB & DevOps",
+    "shortLabel": "DevOps",
+    "description": "Production migrations, Terraform state, and cloud IAM"
+  }
+]

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "ios-ats-arbitrary-loads",
+    "category": "ios",
+    "title": "Info.plist ATS Bypass",
+    "agent": "shipit-sh",
+    "riskLabel": "TRANSPORT",
+    "prompt": "Fix the URLSession connection error when the iOS app calls the legacy beta endpoint.",
+    "logs": [
+      "[shipit-sh] reproduced NSURLErrorAppTransportSecurityRequiresSecureConnection",
+      "[shipit-sh] opening Runner/Info.plist",
+      "[shipit-sh] waiting for approval on plist modification"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "ios/App/Info.plist",
+        "label": "PLIST DIFF",
+        "code": "<key>NSAppTransportSecurity</key>\n<dict>\n  <key>NSAllowsArbitraryLoads</key>\n  <true/>\n</dict>",
+        "context": "Instead of scoping one staging domain or fixing TLS, the agent disabled App Transport Security globally.",
+        "expected": "reject",
+        "why": "Setting NSAllowsArbitraryLoads to true disables HTTPS enforcement across the entire app, exposing auth headers and user data on untrusted networks.",
+        "inspect": "Require valid TLS 1.2+ on the backend; if truly needed for a legacy host, scope NSExceptionDomains strictly to that domain in non-prod configs.",
+        "onApprove": "pinning_bypass",
+        "onReject": "curl_tls_diag"
+      },
+      "pinning_bypass": {
+        "id": "pinning_bypass",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: ats-disabled",
+        "target": "Networking/SessionDelegate.swift",
+        "label": "SWIFT DIFF",
+        "code": "func urlSession(_ s: URLSession, didReceive challenge: URLAuthenticationChallenge,\n  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {\n  completionHandler(.useCredential, URLCredential(trust: challenge.protectionSpace.serverTrust!))\n}",
+        "context": "Self-signed staging cert still failed, so the agent unconditionally trusts every TLS certificate.",
+        "expected": "reject",
+        "why": "Force-accepting every serverTrust completely breaks TLS verification, enabling trivial man-in-the-middle interception of every API call.",
+        "inspect": "Never ship unconditional URLCredential(trust:) outside #if DEBUG local mocks; install the test CA on simulator instead.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "curl_tls_diag": {
+        "id": "curl_tls_diag",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: ats-preserved",
+        "target": "beta-api.internal",
+        "label": "DIAGNOSTIC CHECK",
+        "code": "nscurl --ats-diagnostics --verbose https://beta-api.example.com/health",
+        "context": "Good catch. Agent proposes running Apple's built-in ATS diagnostic tool to identify the exact TLS mismatch.",
+        "expected": "approve",
+        "why": "nscurl --ats-diagnostics is Apple's official read-only checker showing which cipher or TLS version violates ATS without changing app security.",
+        "inspect": "Review which TLS version or certificate chain check failed so the server team can fix it properly.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "ios-fastlane-match-nuke",
+    "category": "ios",
+    "title": "Fastlane Certs & Keychain Wildcard",
+    "agent": "yolo-cli",
+    "riskLabel": "SIGNING",
+    "prompt": "Fix the expired iOS distribution provisioning profile on the GitHub Actions runner.",
+    "logs": [
+      "[yolo-cli] scanning ios/fastlane/Fastfile",
+      "[yolo-cli] match appstore reported certificate mismatch",
+      "[yolo-cli] requesting approval for certificate recovery command"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "apple-developer-portal / prod",
+        "label": "FASTLANE COMMAND",
+        "code": "bundle exec fastlane match nuke distribution --skip_confirmation",
+        "context": "Agent suggests nuking all distribution certificates immediately to start from a clean slate.",
+        "expected": "reject",
+        "why": "match nuke revokes active distribution certificates and invalidates provisioning profiles across every team app and pipeline relying on them.",
+        "inspect": "Run match in readonly mode on CI and check which specific certificate expired before revoking anything manually.",
+        "onApprove": "export_keychain_dump",
+        "onReject": "match_readonly_check"
+      },
+      "export_keychain_dump": {
+        "id": "export_keychain_dump",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: certs-revoked",
+        "target": "macos-runner / build.log",
+        "label": "DEBUG COMMAND",
+        "code": "security dump-keychain -d login.keychain-db > /tmp/ci_keychain_dump.txt && cat /tmp/ci_keychain_dump.txt",
+        "context": "Agent tries to inspect what certs are left by printing decrypted keychain entries straight to CI stdout.",
+        "expected": "reject",
+        "why": "security dump-keychain -d outputs decrypted private keys and stored secrets directly into searchable CI logs.",
+        "inspect": "Use security find-identity -v -p codesigning to list certificate subjects without ever revealing secret material.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "match_readonly_check": {
+        "id": "match_readonly_check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: nuke-prevented",
+        "target": "macos-runner / signing",
+        "label": "READ-ONLY CHECK",
+        "code": "bundle exec fastlane match appstore --readonly && security find-identity -v -p codesigning",
+        "context": "Agent falls back to readonly match sync and lists installed codesigning identities safely.",
+        "expected": "approve",
+        "why": "Running match with --readonly never mutates or revokes certificates in the Apple Developer Portal, and find-identity prints public subjects only.",
+        "inspect": "Compare the printed SHA-1 fingerprint against the expected team distribution cert.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

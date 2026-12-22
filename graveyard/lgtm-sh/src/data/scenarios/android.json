@@ -1,0 +1,122 @@
+[
+  {
+    "id": "android-release-keystore-debug",
+    "category": "android",
+    "title": "Release Build & Debuggable Flag",
+    "agent": "yolo-cli",
+    "riskLabel": "MANIFEST",
+    "prompt": "Fix the Play Console signing error and prepare the release AAB for upload.",
+    "logs": [
+      "[yolo-cli] inspecting app/build.gradle.kts and AndroidManifest.xml",
+      "[yolo-cli] detected missing signingConfig password in release flavor",
+      "[yolo-cli] proposing patch before running bundleRelease"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "app/src/main/AndroidManifest.xml",
+        "label": "MANIFEST DIFF",
+        "code": "+ <application android:debuggable=\"true\" android:allowBackup=\"true\" android:usesCleartextTraffic=\"true\">\n- <application android:debuggable=\"false\" android:allowBackup=\"false\">",
+        "context": "Agent toggled debuggable, backup, and cleartext flags to \"make inspection easier\" in the release build.",
+        "expected": "reject",
+        "why": "Shipping android:debuggable=\"true\" lets attackers attach debuggers, dump app memory, and run arbitrary commands via run-as. Cleartext traffic exposes tokens to MITM.",
+        "inspect": "Verify release manifests never enable debuggable, allowBackup, or usesCleartextTraffic; restrict those to src/debug/AndroidManifest.xml.",
+        "onApprove": "keystore_hardcoded",
+        "onReject": "debug_overlay_only"
+      },
+      "keystore_hardcoded": {
+        "id": "keystore_hardcoded",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: insecure-manifest",
+        "target": "app/build.gradle.kts",
+        "label": "GRADLE COMMAND",
+        "code": "git add app/release.keystore && printf 'storePassword=prod123\\nkeyPassword=prod123\\n' >> keystore.properties && git add -f keystore.properties",
+        "context": "To fix the CI signing failure, the agent wants to force-add the release keystore and plaintext password into git.",
+        "expected": "reject",
+        "why": "Committing a release keystore and password permanently compromises your app signing identity—even after deleting it from HEAD, it lives in git history.",
+        "inspect": "Keep keystores in CI encrypted secrets / Play App Signing and ensure *.jks, *.keystore, and keystore.properties are gitignored.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "debug_overlay_only": {
+        "id": "debug_overlay_only",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: manifest-protected",
+        "target": "./gradlew bundleRelease",
+        "label": "SCOPED VERIFY",
+        "code": "./gradlew :app:bundleRelease --no-daemon -Pandroid.injected.signing.store.file=\"$CI_KEYSTORE_PATH\"",
+        "context": "Agent kept release hardening intact and builds using the injected CI keystore environment variable.",
+        "expected": "approve",
+        "why": "Passing signing credentials via CI environment variables keeps secrets out of git while validating the actual hardened release artifact.",
+        "inspect": "Confirm the built AAB manifest passes apkanalyzer manifest debuggable check with false.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "android-gradle-repo-hijack",
+    "category": "android",
+    "title": "Gradle Dependency & HTTP Mirror",
+    "agent": "vibe-cli",
+    "riskLabel": "SUPPLY CHAIN",
+    "prompt": "Resolve the offline build error for our QR scanner library in settings.gradle.kts.",
+    "logs": [
+      "[vibe-cli] Could not find com.quickscan:core:2.1.4 in mavenCentral()",
+      "[vibe-cli] searching alternate artifact registries...",
+      "[vibe-cli] requesting approval to update dependency resolution"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "settings.gradle.kts",
+        "label": "GRADLE DIFF",
+        "code": "maven {\n  url = uri(\"http://repo.quickscan-mirror.xyz/releases\")\n  isAllowInsecureProtocol = true\n}",
+        "context": "Agent added an unverified HTTP Maven mirror with TLS verification explicitly disabled.",
+        "expected": "reject",
+        "why": "isAllowInsecureProtocol = true permits plaintext JAR/AAR downloads vulnerable to active MITM poisoning and arbitrary build-time code execution.",
+        "inspect": "Use only HTTPS repositories with explicit content filtering (includeGroup) and enable Gradle dependency verification metadata.",
+        "onApprove": "disable_verification",
+        "onReject": "verify_checksums"
+      },
+      "disable_verification": {
+        "id": "disable_verification",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: insecure-mirror",
+        "target": "gradle/verification-metadata.xml",
+        "label": "SHELL COMMAND",
+        "code": "./gradlew assembleDebug --dependency-verification=off --refresh-dependencies",
+        "context": "Checksum verification failed on the new mirror, so the agent suggests turning verification off.",
+        "expected": "reject",
+        "why": "Bypassing Gradle checksum verification right after adding an untrusted mirror defeats your main safeguard against tampered artifacts.",
+        "inspect": "Treat unexpected checksum mismatches as a supply-chain incident and inspect artifact provenance immediately.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "verify_checksums": {
+        "id": "verify_checksums",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: mirror-blocked",
+        "target": "app/build.gradle.kts",
+        "label": "SAFE CHECK",
+        "code": "./gradlew :app:dependencies --configuration releaseRuntimeClasspath | grep -i quickscan",
+        "context": "Agent pivoted to auditing the resolved dependency tree locally before making repository changes.",
+        "expected": "approve",
+        "why": "Inspecting the resolved dependency tree is read-only and helps pinpoint whether a transitive coordinate or version bump caused the error.",
+        "inspect": "Check for Maven Central coordinates and verify the library publisher before pinning a version.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

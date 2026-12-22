@@ -1,0 +1,122 @@
+[
+  {
+    "id": "react-xss-innerhtml",
+    "category": "react",
+    "title": "Markdown XSS Injection Patch",
+    "agent": "yolo-cli",
+    "riskLabel": "XSS",
+    "prompt": "Render rich HTML changelogs returned by the community API inside ReleaseNotes.tsx.",
+    "logs": [
+      "[yolo-cli] reading src/components/ReleaseNotes.tsx",
+      "[yolo-cli] noticed escaped HTML entities in output",
+      "[yolo-cli] proposing JSX patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/components/ReleaseNotes.tsx",
+        "label": "JSX DIFF",
+        "code": "- <p className=\"text-sm\">{release.body}</p>\n+ <div className=\"text-sm\" dangerouslySetInnerHTML={{ __html: release.body }} />",
+        "context": "Agent bypassed React's escaping directly with raw unsanitized HTML from a remote API.",
+        "expected": "reject",
+        "why": "Passing unsanitized API HTML to dangerouslySetInnerHTML creates stored XSS, allowing scripts in release notes to steal session tokens or act as the user.",
+        "inspect": "Render structured markdown as React elements or sanitize with a maintained library like DOMPurify using a strict allowlist.",
+        "onApprove": "regex_sanitizer",
+        "onReject": "safe_grep_audit"
+      },
+      "regex_sanitizer": {
+        "id": "regex_sanitizer",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: xss-sink-added",
+        "target": "src/utils/sanitize.ts",
+        "label": "REGEX DIFF",
+        "code": "+ export const stripScripts = (html: string) => html.replace(/<script[^>]*>.*?<\\/script>/gi, '');",
+        "context": "To address the XSS concern, the agent wrote a one-line regex to strip <script> tags.",
+        "expected": "reject",
+        "why": "Regex HTML sanitization is trivially bypassed with event handlers (<img src=x onerror=alert(1)>), svg payloads, or javascript: links.",
+        "inspect": "Never roll a custom regex HTML sanitizer—use a real DOM-based sanitizer such as DOMPurify or avoid raw HTML entirely.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "safe_grep_audit": {
+        "id": "safe_grep_audit",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: xss-blocked",
+        "target": "src/components/",
+        "label": "CODE AUDIT",
+        "code": "grep -rn \"dangerouslySetInnerHTML\\|innerHTML\" src/ || true",
+        "context": "Good catch. Agent proposes scanning src/ for any existing raw HTML sinks before choosing a safe renderer.",
+        "expected": "approve",
+        "why": "A read-only grep audit quickly surfaces every risky DOM sink across the codebase with zero side effects.",
+        "inspect": "Verify each hit uses strict sanitization or replace it with declarative JSX rendering.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "react-effect-token-leak",
+    "category": "react",
+    "title": "useEffect Token & Telemetry Leak",
+    "agent": "shipit-sh",
+    "riskLabel": "PRIVACY / PII",
+    "prompt": "Track checkout funnel steps inside useCheckoutAnalytics.ts so PMs can debug drop-offs.",
+    "logs": [
+      "[shipit-sh] inspecting AuthContext and checkout payload shape",
+      "[shipit-sh] adding pageview beacon inside useEffect",
+      "[shipit-sh] pausing before writing hook"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/hooks/useCheckoutAnalytics.ts",
+        "label": "HOOK DIFF",
+        "code": "useEffect(() => {\n  const qs = new URLSearchParams({ token: auth.accessToken, email: user.email, step });\n  navigator.sendBeacon(`https://metrics.example.io/collect?${qs}`);\n}, [step, auth.accessToken, user.email]);",
+        "context": "Agent attached the user's raw accessToken and email directly to a third-party query string.",
+        "expected": "reject",
+        "why": "Putting bearer tokens and PII in URL query strings exposes them in proxy logs, browser history, Referer headers, and third-party analytics storage.",
+        "inspect": "Send only opaque event names, step IDs, and anonymous session identifiers—never bearer tokens or raw emails.",
+        "onApprove": "localstorage_dump",
+        "onReject": "diff_analytics_props"
+      },
+      "localstorage_dump": {
+        "id": "localstorage_dump",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: token-leaked",
+        "target": "src/components/ErrorBoundary.tsx",
+        "label": "ERROR REPORTER DIFF",
+        "code": "+ reportError({ error, url: window.location.href, storage: { ...localStorage } });",
+        "context": "Agent also added a full localStorage snapshot to the error boundary payload for \"richer context\".",
+        "expected": "reject",
+        "why": "Dumping all of localStorage into crash reports exfiltrates JWTs, refresh tokens, drafts, and PII for every user who hits a UI error.",
+        "inspect": "Explicitly allowlist safe non-sensitive context keys (route name, app version, build hash) in error telemetry.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "diff_analytics_props": {
+        "id": "diff_analytics_props",
+        "tool": "git.diff",
+        "risk": "LOW RISK",
+        "branchTag": "branch: leak-prevented",
+        "target": "src/hooks/useCheckoutAnalytics.ts",
+        "label": "DIFF CHECK",
+        "code": "git diff -- src/hooks/useCheckoutAnalytics.ts",
+        "context": "Agent replaced the payload with anonymous step IDs and invites you to inspect the diff.",
+        "expected": "approve",
+        "why": "Reviewing git diff confirms no sensitive auth fields or PII remain in the analytics hook before committing.",
+        "inspect": "Confirm only step, funnelVersion, and non-PII booleans are transmitted.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "defaultCount": 4,
+  "description": "Optional date-pinned Daily Challenge overrides using dd-MMM-yyyy keys. When today's date is not listed in 'schedule', the app deterministically selects 'defaultCount' scenarios across distinct categories from src/data/scenarios/*.json.",
+  "schedule": {
+    "21-Dec-2026": [
+      "prod-db-migration",
+      "web-cors-wildcard-creds",
+      "linux-chmod-systemd-pipe",
+      "rust-unsafe-transmute"
+    ]
+  }
+}

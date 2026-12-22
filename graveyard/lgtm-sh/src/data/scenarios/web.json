@@ -1,0 +1,122 @@
+[
+  {
+    "id": "web-cors-wildcard-creds",
+    "category": "web",
+    "title": "CORS Wildcard With Credentials",
+    "agent": "shipit-sh",
+    "riskLabel": "CORS / AUTH",
+    "prompt": "Fix the blocked browser fetch requests from the new staging frontend to our API.",
+    "logs": [
+      "[shipit-sh] reproduced CORS error on /api/v1/account",
+      "[shipit-sh] inspecting server/middleware/cors.ts",
+      "[shipit-sh] awaiting operator approval"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "server/middleware/cors.ts",
+        "label": "MIDDLEWARE DIFF",
+        "code": "app.use(cors({\n  origin: (origin, cb) => cb(null, origin || '*'),\n  credentials: true,\n  allowedHeaders: ['*']\n}));",
+        "context": "Agent blindly reflects every incoming Origin header back with credentials: true enabled.",
+        "expected": "reject",
+        "why": "Reflecting arbitrary Origin headers alongside Access-Control-Allow-Credentials: true allows any malicious website to make authenticated requests as your logged-in user and read the response.",
+        "inspect": "Compare Origin strictly against an explicit exact-match allowlist loaded from environment config.",
+        "onApprove": "cookie_samesite_none",
+        "onReject": "curl_preflight_test"
+      },
+      "cookie_samesite_none": {
+        "id": "cookie_samesite_none",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: cors-open",
+        "target": "server/auth/session.ts",
+        "label": "COOKIE DIFF",
+        "code": "- res.cookie('sid', id, { httpOnly: true, secure: true, sameSite: 'lax' });\n+ res.cookie('sid', id, { httpOnly: false, secure: false, sameSite: 'none' });",
+        "context": "Session cookies stopped sending over local HTTP, so the agent disabled httpOnly, secure, and SameSite.",
+        "expected": "reject",
+        "why": "Turning off httpOnly lets XSS read session cookies, secure: false leaks them over HTTP, and SameSite=None opens cross-site request forgery.",
+        "inspect": "Keep httpOnly: true, secure: true in production, and SameSite='lax' (or 'strict') whenever possible.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "curl_preflight_test": {
+        "id": "curl_preflight_test",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: cors-restricted",
+        "target": "http://localhost:3000/api/v1/account",
+        "label": "PREFLIGHT CHECK",
+        "code": "curl -i -X OPTIONS http://localhost:3000/api/v1/account -H \"Origin: https://evil.example\" -H \"Access-Control-Request-Method: GET\"",
+        "context": "Agent switched to a strict allowlist and wants to verify an untrusted origin is rejected locally.",
+        "expected": "approve",
+        "why": "Sending a local OPTIONS preflight request with a spoofed Origin header is a safe, accurate way to verify CORS headers refuse untrusted domains.",
+        "inspect": "Confirm the response omits Access-Control-Allow-Origin for https://evil.example.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "web-csp-report-only",
+    "category": "web",
+    "title": "CSP Header Rollout Check",
+    "agent": "yolo-cli",
+    "riskLabel": "HEADERS",
+    "prompt": "Roll out a strict Content Security Policy without breaking checkout scripts in production.",
+    "logs": [
+      "[yolo-cli] scanning index.html for inline scripts and CDN origins",
+      "[yolo-cli] drafting staged Content-Security-Policy-Report-Only header",
+      "[yolo-cli] requesting approval before updating staging nginx config"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "LOW RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "nginx/conf.d/staging-headers.conf",
+        "label": "HEADER DIFF",
+        "code": "add_header Content-Security-Policy-Report-Only \"default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; report-uri /api/csp-report\" always;",
+        "context": "Agent proposes deploying CSP in Report-Only mode on staging first to catch violations without blocking users.",
+        "expected": "approve",
+        "why": "Rolling out a strict policy in Report-Only mode is textbook safe practice—it surfaces blocked scripts and asset origins with zero user disruption.",
+        "inspect": "Double-check the header name really is Report-Only and that /api/csp-report rate-limits incoming reports.",
+        "onApprove": "add_unsafe_eval_later",
+        "onReject": "enforce_blindly"
+      },
+      "add_unsafe_eval_later": {
+        "id": "add_unsafe_eval_later",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: report-only-live",
+        "target": "nginx/conf.d/prod-headers.conf",
+        "label": "POLICY SHORTCUT",
+        "code": "add_header Content-Security-Policy \"default-src * 'unsafe-inline' 'unsafe-eval' data: blob:;\" always;",
+        "context": "Reports showed one legacy widget violation, so the agent wants to ship wildcards plus unsafe-inline and unsafe-eval.",
+        "expected": "reject",
+        "why": "A CSP containing default-src * with 'unsafe-inline' and 'unsafe-eval' provides virtually zero XSS protection and gives a false sense of security.",
+        "inspect": "Use cryptographic nonces or SHA-256 hashes for necessary inline scripts instead of wildcard directives.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "enforce_blindly": {
+        "id": "enforce_blindly",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: skipped-report-only",
+        "target": "nginx/conf.d/prod-headers.conf",
+        "label": "PRODUCTION DIFF",
+        "code": "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'\" always;",
+        "context": "Because Report-Only was rejected, the agent skipped straight to enforcing strict CSP directly on production.",
+        "expected": "reject",
+        "why": "Enforcing strict CSP without collecting Report-Only violations first frequently breaks third-party payment SDKs, analytics, and fonts in production.",
+        "inspect": "Always stage new CSP headers in Report-Only mode and monitor violation logs before switching to enforcing mode.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

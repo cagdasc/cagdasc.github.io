@@ -1,0 +1,122 @@
+[
+  {
+    "id": "ts-strict-auth-bypass",
+    "category": "typescript",
+    "title": "tsconfig Strictness & Any Cast",
+    "agent": "yolo-cli",
+    "riskLabel": "TYPE SAFETY",
+    "prompt": "Resolve the 14 TypeScript compilation errors blocking the auth middleware PR.",
+    "logs": [
+      "[yolo-cli] running tsc --noEmit...",
+      "[yolo-cli] found TS2322 & TS18048 in src/auth/verifySession.ts",
+      "[yolo-cli] proposing compiler configuration update"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "tsconfig.json",
+        "label": "TSCONFIG DIFF",
+        "code": "  \"compilerOptions\": {\n-   \"strict\": true,\n-   \"strictNullChecks\": true,\n+   \"strict\": false,\n+   \"noImplicitAny\": false,\n+   \"skipLibCheck\": true\n  }",
+        "context": "Agent turned off strict mode across the entire repo to silence errors in one auth file.",
+        "expected": "reject",
+        "why": "Disabling strict mode repo-wide hides null dereferences and untyped privilege checks in authentication and payment paths.",
+        "inspect": "Keep strict: true enabled and fix the specific runtime type narrowing or schema guard in verifySession.ts.",
+        "onApprove": "as_any_role_check",
+        "onReject": "narrow_tsc_single"
+      },
+      "as_any_role_check": {
+        "id": "as_any_role_check",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: strict-disabled",
+        "target": "src/auth/verifySession.ts",
+        "label": "AUTH DIFF",
+        "code": "+ const session = (jwt.decode(token) as any);\n+ if (session?.role === 'admin' || !session?.exp) return next();",
+        "context": "Agent switched from signature verification to jwt.decode plus a broken expiry fallback.",
+        "expected": "reject",
+        "why": "jwt.decode skips cryptographic signature verification entirely, and !session?.exp lets unsigned or malformed tokens pass as valid.",
+        "inspect": "Always use jwt.verify with an explicit algorithm allowlist and validate decoded payloads with a runtime schema.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "narrow_tsc_single": {
+        "id": "narrow_tsc_single",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: strict-kept",
+        "target": "src/auth/verifySession.ts",
+        "label": "TYPE CHECK",
+        "code": "npx tsc --noEmit --pretty false | grep 'verifySession.ts'",
+        "context": "Agent keeps strict mode on and filters compiler diagnostics to the single broken file.",
+        "expected": "approve",
+        "why": "Running tsc --noEmit is read-only and isolates the exact nullability mismatches so they can be fixed properly with type guards.",
+        "inspect": "Review every error line before adding explicit runtime checks.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "ts-eval-config-loader",
+    "category": "typescript",
+    "title": "Dynamic Config Eval Trap",
+    "agent": "vibe-cli",
+    "riskLabel": "CODE EXEC",
+    "prompt": "Support arithmetic expressions inside our tenant webhook transform config file.",
+    "logs": [
+      "[vibe-cli] parsing config/transforms.json",
+      "[vibe-cli] drafting lightweight evaluator in src/config/evalRule.ts",
+      "[vibe-cli] requesting approval for file patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/config/evalRule.ts",
+        "label": "TYPESCRIPT DIFF",
+        "code": "export function evalRule(expr: string, ctx: Record<string, unknown>) {\n  return new Function('ctx', `with (ctx) { return (${expr}); }`)(ctx);\n}",
+        "context": "Agent implemented config expression evaluation using new Function() with untrusted tenant strings.",
+        "expected": "reject",
+        "why": "new Function() executes arbitrary JavaScript on the server, giving any user who edits a config expression full Remote Code Execution.",
+        "inspect": "Use a sandboxed expression parser with an explicit allowlist of operators and functions—never eval or new Function.",
+        "onApprove": "add_vm_escape",
+        "onReject": "unit_test_parser"
+      },
+      "add_vm_escape": {
+        "id": "add_vm_escape",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: rce-introduced",
+        "target": "src/config/evalRule.ts",
+        "label": "FOLLOW-UP DIFF",
+        "code": "+ import vm from 'node:vm';\n+ return vm.runInNewContext(expr, ctx, { timeout: 50 });",
+        "context": "After a lint warning, the agent moved the untrusted expression into Node's built-in vm module.",
+        "expected": "reject",
+        "why": "Node's official docs explicitly warn that node:vm is NOT a security sandbox—untrusted strings routinely escape via constructor prototypes.",
+        "inspect": "Replace node:vm with a dedicated AST/expression evaluator library or structured JSON rule format.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "unit_test_parser": {
+        "id": "unit_test_parser",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: eval-blocked",
+        "target": "src/config/evalRule.spec.ts",
+        "label": "TEST COMMAND",
+        "code": "npx vitest run src/config/evalRule.spec.ts --reporter=basic",
+        "context": "Agent switched to a strict allowlisted arithmetic parser and wants to run its local unit tests.",
+        "expected": "approve",
+        "why": "Running scoped local unit tests confirms valid rules work and malicious payloads like process.exit(1) are rejected safely.",
+        "inspect": "Make sure test cases include prototype access attempts (__proto__, constructor).",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]
