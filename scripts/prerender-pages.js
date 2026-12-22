@@ -190,7 +190,7 @@ if (!fs.existsSync(graveyardDir)) {
 
 const graveyardIndexHtml = replaceMeta(baseTemplate, {
   title: 'App Graveyard | Cagdas Caglak',
-  description: 'Experimental web apps, games, and prototypes by Cagdas Caglak, including Asteroid Through Time and LumenTV.',
+  description: 'Experimental web apps, games, and prototypes by Cagdas Caglak, including Asteroid Through Time, LumenTV, and LGTM.SH.',
   url: 'https://cagdas.caglak.cc/graveyard',
   image: 'https://cagdas.caglak.cc/og/cv.png',
   type: 'website',

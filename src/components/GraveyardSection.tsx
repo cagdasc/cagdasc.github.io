@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Archive, ArrowUpRight, Gamepad2, Tv } from 'lucide-react';
+import { Archive, ArrowUpRight, Gamepad2, Terminal, Tv } from 'lucide-react';
 import asteroidTileImage from '../assets/images/tile_asteroid_runner_1794774403102.jpg';
 import lumentvTileImage from '../assets/images/tile_lumentv_player_1794774403041.jpg';
+import lgtmTileImage from '../assets/images/tile_lgtm_terminal_1797901237203.jpg';
 import { trackProjectClick } from '../utils/analytics';
 
 interface GraveyardAppItem {
@@ -13,7 +14,7 @@ interface GraveyardAppItem {
   description: string;
   image: string;
   imageAlt: string;
-  fallbackIcon: 'gamepad' | 'tv';
+  fallbackIcon: 'gamepad' | 'tv' | 'terminal';
   accentGradient: string;
 }
 
@@ -44,6 +45,19 @@ const GRAVEYARD_APPS: GraveyardAppItem[] = [
     fallbackIcon: 'tv',
     accentGradient: 'linear-gradient(135deg, #0A0D12 0%, #181E29 60%, #451A03 100%)',
   },
+  {
+    id: 'lgtm-sh',
+    title: 'LGTM.SH',
+    href: '/graveyard/lgtm-sh/',
+    category: 'CLI Challenge',
+    stack: 'TypeScript · React · Branching JSON',
+    description:
+      'Daily AI agent approval game where you inspect terminal tool calls and catch risky commands before an 8-second timer runs out.',
+    image: lgtmTileImage,
+    imageAlt: 'LGTM.SH dark obsidian terminal desk artwork',
+    fallbackIcon: 'terminal',
+    accentGradient: 'linear-gradient(135deg, #090D12 0%, #0F1F18 55%, #1E293B 100%)',
+  },
 ];
 
 export const GraveyardSection: React.FC = () => {
@@ -58,7 +72,7 @@ export const GraveyardSection: React.FC = () => {
         color: 'var(--app-text)',
       }}
     >
-      <div className="max-w-5xl mx-auto px-4 sm:px-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6">
         {/* Editorial Header */}
         <header className="max-w-2xl mb-10 sm:mb-12 space-y-3">
           <div
@@ -84,11 +98,16 @@ export const GraveyardSection: React.FC = () => {
           </p>
         </header>
 
-        {/* Two-Tile Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Three-Tile Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {GRAVEYARD_APPS.map((app) => {
             const isBroken = Boolean(brokenImages[app.id]);
-            const FallbackIcon = app.fallbackIcon === 'gamepad' ? Gamepad2 : Tv;
+            const FallbackIcon =
+              app.fallbackIcon === 'gamepad'
+                ? Gamepad2
+                : app.fallbackIcon === 'terminal'
+                  ? Terminal
+                  : Tv;
 
             return (
               <a

@@ -50,6 +50,10 @@ export default defineConfig(() => {
             __dirname,
             'graveyard/lumentv/index.html'
           ),
+          'graveyard/lgtm-sh/index': path.resolve(
+            __dirname,
+            'graveyard/lgtm-sh/index.html'
+          ),
         },
       },
     },

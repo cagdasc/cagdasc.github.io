@@ -28,7 +28,8 @@ Personal portfolio, one-page CV, technical engineering blog, links page, and Mul
 │   └── utils/                          # GA4 zero-cookie analytics, meta, QR utilities
 ├── graveyard/                          # Standalone MPA sub-apps built into dist/graveyard/
 │   ├── asteroid-through-time/          # 2D Canvas cosmic arcade runner
-│   └── lumentv/                        # Local privacy-first HLS/XMLTV IPTV player
+│   ├── lumentv/                        # Local privacy-first HLS/XMLTV IPTV player
+│   └── lgtm-sh/                        # Daily AI agent CLI approval game
 ├── scripts/
 │   ├── prerender-pages.js              # Generates static /blog, /links, /graveyard HTML
 │   └── generate-og-images.js           # Generates OpenGraph PNG assets
@@ -50,6 +51,7 @@ Personal portfolio, one-page CV, technical engineering blog, links page, and Mul
 | `/graveyard` or `/#graveyard` | Tile screen launching archived experiments |
 | `/graveyard/asteroid-through-time/` | **Asteroid Through Time** — physics-based space-cave runner |
 | `/graveyard/lumentv/` | **LumenTV** — browser-local IPTV player (M3U + XMLTV EPG) |
+| `/graveyard/lgtm-sh/` | **LGTM.SH** — daily AI agent CLI approval challenge |
 
 > **Navbar Visibility Note:** The **Graveyard** tab in `src/components/Navbar.tsx` is currently commented out so it stays hidden from the main navbar while remaining accessible directly at `/graveyard` or `/#graveyard`. Uncomment the `Archive` import and `graveyard` entry in `navItems` inside `src/components/Navbar.tsx` to display it in the header.
 

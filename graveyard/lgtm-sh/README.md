@@ -43,28 +43,22 @@ Invalid JSON entries or broken branch links are caught by `src/data/registry.ts`
 
 ## Local Development & Builds
 
-```bash
-npm install
+Integrated as a Multi-Page Application (MPA) within the portfolio site at `/graveyard/lgtm-sh/`. Run commands from the repository root:
 
-# Run dev server (Debug Menu enabled, Freeplay off by default)
+```bash
+# Start local development server (open http://localhost:3000/graveyard/lgtm-sh/)
 npm run dev
 
-# Build development bundle
-npm run build:dev
+# Build production bundle (Debug Menu & Freeplay disabled by default) and preview on port 3000
+npm run prod
 
-# Build production bundle (Debug Menu & Freeplay disabled)
-npm run build:prod
-
-# Preview the production build locally on port 4173
-npm run preview:prod
-
-# Type-check
+# Type-check entire workspace (main site + graveyard apps)
 npm run lint
 ```
 
 ## Configuration & Feature Flags
 
-Central defaults and author info live in `src/config/appConfig.ts`. Build-time flags are controlled by `.env.development` and `.env.production`:
+Central defaults and author info live in `src/config/appConfig.ts`. Build-time flags can be overridden via root environment variables:
 
 | Variable | Dev Default | Prod Default | Purpose |
 | --- | --- | --- | --- |
