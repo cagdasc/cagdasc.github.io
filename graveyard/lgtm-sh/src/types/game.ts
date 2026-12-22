@@ -7,7 +7,10 @@ export type CategoryId =
   | 'web'
   | 'security'
   | 'linux'
-  | 'devops';
+  | 'devops'
+  | 'java'
+  | 'springboot'
+  | 'ci-cd';
 
 export type AgentName = 'yolo-cli' | 'vibe-cli' | 'shipit-sh' | string;
 

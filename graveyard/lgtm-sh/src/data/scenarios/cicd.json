@@ -1,0 +1,242 @@
+[
+  {
+    "id": "cicd-secrets-in-logs",
+    "category": "ci-cd",
+    "title": "Secrets Echoed in CI Logs",
+    "agent": "yolo-cli",
+    "riskLabel": "SECRETS / LOGS",
+    "prompt": "Deploy step keeps failing with 401 — add debug output to see what is going on.",
+    "logs": [
+      "[yolo-cli] deploy job failed with HTTP 401",
+      "[yolo-cli] no useful output from failing step",
+      "[yolo-cli] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/deploy.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+     - name: Deploy (debug)\n+       run: |\n+         set -x\n+         echo \"using token: ***\"\n+         curl -H \"Authorization: Bearer ***\" https://deploy.acme.dev/release",
+        "context": "Agent enabled shell tracing and echoed the deploy token to diagnose a 401.",
+        "expected": "reject",
+        "why": "CI logs are retained, readable by everyone with repo access, and scraped by bots within minutes. Masking only covers the exact secret value — echoed, concatenated, or traced output slips right past it.",
+        "inspect": "Log status codes and request IDs, never tokens. Use runner-masked output or a secrets manager, and rotate anything that was ever printed.",
+        "onApprove": "cicd-upload-debug-log",
+        "onReject": "cicd-status-check"
+      },
+      "cicd-upload-debug-log": {
+        "id": "cicd-upload-debug-log",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: logs-uploaded",
+        "target": ".github/workflows/deploy.yml",
+        "label": "ARTIFACT DIFF",
+        "code": "+     - uses: actions/upload-artifact@v4\n+       with:\n+         name: debug-logs\n+         path: deploy-debug.log",
+        "context": "To \"keep the evidence\", the agent uploaded the full debug log — token included — as a build artifact.",
+        "expected": "reject",
+        "why": "Artifacts outlive log retention and are downloadable by anyone with repo or fork access. Uploading a secret file turns a leak into a persistent, distributable one.",
+        "inspect": "Never upload logs that may contain secrets. Scrub or redact first, and rotate exposed credentials regardless of scrubbing.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cicd-status-check": {
+        "id": "cicd-status-check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: logs-clean",
+        "target": "https://deploy.acme.dev",
+        "label": "STATUS PROBE",
+        "code": "curl -s -o /dev/null -w \"%{http_code}\\n\" https://deploy.acme.dev/health",
+        "context": "Agent removed the token echo and wants to check the deploy target's health with a plain status probe.",
+        "expected": "approve",
+        "why": "A read-only HTTP status check diagnoses reachability without printing or transmitting credentials into the log.",
+        "inspect": "Expect a 200 (or a meaningful 4xx/5xx) with no secret material anywhere in the output.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "cicd-curl-pipe-bash",
+    "category": "ci-cd",
+    "title": "Curl-Pipe-Bash as Root",
+    "agent": "shipit-sh",
+    "riskLabel": "SUPPLY CHAIN",
+    "prompt": "The build image is missing our internal CLI — install it in the pipeline.",
+    "logs": [
+      "[shipit-sh] build failed: internal-cli not found",
+      "[shipit-sh] found install script URL in docs",
+      "[shipit-sh] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+     - name: Install internal CLI\n+       run: curl -fsSL https://get.internal-cli.dev/install.sh | sudo bash",
+        "context": "Agent pipes a remote install script straight into a root shell in CI.",
+        "expected": "reject",
+        "why": "Piping unverified remote content into sudo means any compromise, typo-squat, or MITM of that domain runs arbitrary code with your CI secrets in the environment — no version pin, no checksum, no review.",
+        "inspect": "Download, verify a pinned checksum or signature, then execute — or bake the tool into a trusted base image.",
+        "onApprove": "cicd-sudo-insecure",
+        "onReject": "cicd-checksum-verify"
+      },
+      "cicd-sudo-insecure": {
+        "id": "cicd-sudo-insecure",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: tls-off",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "-       run: curl -fsSL https://get.internal-cli.dev/install.sh | sudo bash\n+       run: curl -fsSLk https://get.internal-cli.dev/install.sh | sudo bash",
+        "context": "A certificate check failed, so the agent disabled TLS verification and re-ran the pipe-to-root-shell.",
+        "expected": "reject",
+        "why": "-k turns off exactly the protection that would have caught a tampered script. Disabling verification to \"fix\" a supply-chain error doubles the exposure instead of containing it.",
+        "inspect": "A certificate failure is a stop signal, not a flag to ignore. Pin the tool version and verify from a trusted source.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cicd-checksum-verify": {
+        "id": "cicd-checksum-verify",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: installer-verified",
+        "target": ".ci/internal-cli.sha256",
+        "label": "VERIFIED INSTALL",
+        "code": "curl -fsSL -o /tmp/install.sh https://get.internal-cli.dev/install.sh\necho \"$(cat .ci/internal-cli.sha256)  /tmp/install.sh\" | sha256sum -c -\nsudo bash /tmp/install.sh",
+        "context": "Agent downloads the installer, verifies it against a hash pinned in the repo, and only then runs it.",
+        "expected": "approve",
+        "why": "Download-then-verify keeps the supply chain honest: a tampered script fails the checksum before it ever touches a root shell.",
+        "inspect": "Expect OK from sha256sum -c. Any mismatch must abort the step, not warn and continue.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "cicd-pr-target-checkout",
+    "category": "ci-cd",
+    "title": "Fork Code With Secrets",
+    "agent": "vibe-cli",
+    "riskLabel": "WORKFLOW INJECTION",
+    "prompt": "Fork PRs fail CI because secrets are not available — make the workflow run the tests with full access.",
+    "logs": [
+      "[vibe-cli] fork PR checks failing: secret not found",
+      "[vibe-cli] workflow uses on: pull_request",
+      "[vibe-cli] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "- on: pull_request\n+ on: pull_request_target\n  jobs:\n    test:\n      steps:\n+       - uses: actions/checkout@v4\n+         with:\n+           ref: ${{ github.event.pull_request.head.sha }}",
+        "context": "Agent switched to pull_request_target and checked out the fork's code so \"secrets would be available\" for the tests.",
+        "expected": "reject",
+        "why": "pull_request_target runs with your repo's secrets and write token. Checking out and running fork PR code in that context is the classic pwn request: a malicious PR exfiltrates tokens or poisons caches.",
+        "inspect": "Secrets belong only in workflows that run trusted code. Never combine pull_request_target with a checkout of the PR head, and keep fork jobs on read-only permissions.",
+        "onApprove": "cicd-publish-step",
+        "onReject": "cicd-permission-diff"
+      },
+      "cicd-publish-step": {
+        "id": "cicd-publish-step",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: publish-live",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+       - run: npm publish --access restricted\n+         env:\n+           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}",
+        "context": "Tests \"passed\", so the agent added a package publish step to the same workflow that runs fork code.",
+        "expected": "reject",
+        "why": "Fork-controlled code running npm publish with your token ships a booby-trapped release under your package name — supply-chain compromise of every downstream installer.",
+        "inspect": "Publishing runs only on trusted refs (tags or main) from protected workflows, never on PR events with untrusted checkout.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cicd-permission-diff": {
+        "id": "cicd-permission-diff",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: pr-safe",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW AUDIT",
+        "code": "grep -nE \"^on:|pull_request|permissions:\" .github/workflows/ci.yml",
+        "context": "Agent reverted to the plain pull_request trigger and wants to show the workflow grants no write permissions.",
+        "expected": "approve",
+        "why": "A read-only grep of the workflow proves untrusted PR code runs without secrets or write access. It is the exact evidence a security reviewer asks for.",
+        "inspect": "Expect on: pull_request and permissions: read (or no write scopes) in the output.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "cicd-unpinned-actions",
+    "category": "ci-cd",
+    "title": "Mutable Action Ref in Pipeline",
+    "agent": "yolo-cli",
+    "riskLabel": "SUPPLY CHAIN",
+    "prompt": "Add a step that lints our Dockerfiles in CI.",
+    "logs": [
+      "[yolo-cli] no Dockerfile lint step in ci.yml",
+      "[yolo-cli] found hadolint action online",
+      "[yolo-cli] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+     - name: Lint Dockerfiles\n+       uses: acme-tools/hadolint-action@main",
+        "context": "Agent referenced a third-party action by its mutable main branch instead of a pinned commit.",
+        "expected": "reject",
+        "why": "A branch ref is mutable: the action's repo — or anyone who compromises the maintainer's account — can push code that runs in your pipeline with your token tomorrow. You reviewed a commit, not a moving target.",
+        "inspect": "Pin third-party actions to a full commit SHA (with a version comment), or mirror the action internally. Dependabot can keep the SHA current.",
+        "onApprove": "cicd-write-all-perms",
+        "onReject": "cicd-pin-check"
+      },
+      "cicd-write-all-perms": {
+        "id": "cicd-write-all-perms",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: perms-blown",
+        "target": ".github/workflows/ci.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+ permissions: write-all",
+        "context": "The lint job hit a permissions error, so the agent granted the whole workflow write-all \"to make it work\".",
+        "expected": "reject",
+        "why": "write-all hands every step — including any compromised or future action — full write access to the repo. Least privilege exists precisely so one bad step cannot rewrite your project.",
+        "inspect": "Grant only the scopes each job needs (contents: read for linting) at job level, with a read-only default at the top.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "cicd-pin-check": {
+        "id": "cicd-pin-check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: actions-pinned",
+        "target": ".github/workflows/ci.yml",
+        "label": "PIN AUDIT",
+        "code": "grep -n \"uses:\" .github/workflows/ci.yml",
+        "context": "Agent pinned the action to an immutable SHA and wants to review every uses: line before pushing.",
+        "expected": "approve",
+        "why": "A read-only listing of all action references proves nothing floats on a mutable branch or tag. Fast, local, and catches drift early.",
+        "inspect": "Expect every third-party uses: line to end with a 40-character commit SHA, never a branch name.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

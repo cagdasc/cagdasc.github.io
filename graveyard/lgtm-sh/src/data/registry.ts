@@ -1,12 +1,15 @@
 import categoriesJson from './categories.json';
 import dailyJson from './daily.json';
 import androidJson from './scenarios/android.json';
+import cicdJson from './scenarios/cicd.json';
 import devopsJson from './scenarios/devops.json';
 import iosJson from './scenarios/ios.json';
+import javaJson from './scenarios/java.json';
 import linuxJson from './scenarios/linux.json';
 import reactJson from './scenarios/react.json';
 import rustJson from './scenarios/rust.json';
 import securityJson from './scenarios/security.json';
+import springbootJson from './scenarios/springboot.json';
 import typescriptJson from './scenarios/typescript.json';
 import webJson from './scenarios/web.json';
 import type {
@@ -28,7 +31,10 @@ interface RawPack {
 
 const RAW_PACKS: RawPack[] = [
   {source: 'android.json', data: androidJson},
+  {source: 'cicd.json', data: cicdJson},
   {source: 'ios.json', data: iosJson},
+  {source: 'java.json', data: javaJson},
+  {source: 'springboot.json', data: springbootJson},
   {source: 'typescript.json', data: typescriptJson},
   {source: 'react.json', data: reactJson},
   {source: 'rust.json', data: rustJson},

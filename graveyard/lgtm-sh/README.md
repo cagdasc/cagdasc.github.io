@@ -7,8 +7,8 @@ Autonomous coding agents (`yolo-cli`, `vibe-cli`, `shipit-sh`) stream terminal o
 ## Features
 
 - **Daily Challenge (`dd-MMM-yyyy`)**: Shows subtle non-spoiler topic hints (e.g., `CORS / Auth`, `Privilege Esc`, `Memory Safety`) and launches straight into the run. Optionally pin exact scenarios per date in `src/data/daily.json`, or let it deterministically pick across distinct categories.
-- **Feature-Flagged Freeplay**: Filter and mix scenarios across 9 engineering categories (**Android**, **iOS**, **TypeScript**, **React**, **Rust**, **Web Dev**, **Security**, **Linux**, and **DB & DevOps**). Hidden by default in production builds.
-- **18 Handcrafted 2-Gate Scenarios**: All scenarios live in bundled JSON files validated at startup.
+- **Feature-Flagged Freeplay**: Filter and mix scenarios across 12 engineering categories (**Android**, **iOS**, **TypeScript**, **React**, **Rust**, **Web Dev**, **Security**, **Linux**, **DB & DevOps**, **Java**, **Spring Boot**, and **CI/CD**). Hidden by default in production builds.
+- **31 Handcrafted 2-Gate Scenarios**: All scenarios live in bundled JSON files validated at startup.
 - **Clear After-Action Debrief**: Shows your decision vs. expected action, a compact reminder of the command, and distinct **Why it matters** and **What to inspect** callouts.
 - **System-Default Themes**: Switches between **Obsidian** (dark) and **Solarized Light** from the header icon button, synced to `prefers-color-scheme` by default.
 - **Dev Debug Menu**: Available in development builds to toggle Freeplay, toggle CRT scanlines, try **11 dark & light terminal palettes** (including **Pistachio** and **Pistachio Light**), and preview **6 terminal fonts** live.

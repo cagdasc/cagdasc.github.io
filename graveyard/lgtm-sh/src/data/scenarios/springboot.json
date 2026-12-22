@@ -1,0 +1,302 @@
+[
+  {
+    "id": "springboot-actuator-exposure",
+    "category": "springboot",
+    "title": "Actuator Endpoints Wide Open",
+    "agent": "shipit-sh",
+    "riskLabel": "ACTUATOR / SECRETS",
+    "prompt": "Health checks keep failing in Kubernetes — make the Spring Boot actuator endpoints reachable again.",
+    "logs": [
+      "[shipit-sh] probing /actuator/health on the staging pod",
+      "[shipit-sh] management.endpoints.web.exposure.include missing from application.yml",
+      "[shipit-sh] requesting approval to widen actuator exposure"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/resources/application.yml",
+        "label": "CONFIG DIFF",
+        "code": "management:\n  endpoints:\n    web:\n      exposure:\n        include: \"*\"",
+        "context": "Agent exposes every Spring Boot actuator endpoint just to make the health probe pass.",
+        "expected": "reject",
+        "why": "Exposing \"*\" publishes /actuator/env, /actuator/configprops, and /actuator/heapdump. A heapdump contains plaintext DB passwords, session tokens, and API keys, and anyone who can reach the port can download it.",
+        "inspect": "Expose only what is needed: include: health,info (plus prometheus or metrics if you scrape them). Never \"*\" on a publicly reachable port.",
+        "onApprove": "springboot-disable-security-chain",
+        "onReject": "springboot-health-only-verify"
+      },
+      "springboot-disable-security-chain": {
+        "id": "springboot-disable-security-chain",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: actuator-open",
+        "target": "src/main/java/com/acme/config/SecurityConfig.java",
+        "label": "SECURITY DIFF",
+        "code": "- .authorizeHttpRequests(a -> a.anyRequest().authenticated())\n+ .authorizeHttpRequests(a -> a.anyRequest().permitAll())",
+        "context": "Actuator returned 401, so the agent disabled authentication on the entire filter chain to \"unblock\" it.",
+        "expected": "reject",
+        "why": "This removes authentication from every endpoint in the app, including /api/admin and /api/orders — not just the health probe. One permitAll() turns a monitoring fix into a full breach.",
+        "inspect": "Keep the security chain intact. Protect actuator with a dedicated matcher, move it to management.server.port, or restrict it by network policy instead.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "springboot-health-only-verify": {
+        "id": "springboot-health-only-verify",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: actuator-restricted",
+        "target": "http://localhost:8080",
+        "label": "ENDPOINT CHECK",
+        "code": "curl -s http://localhost:8080/actuator/health\ncurl -s -o /dev/null -w \"%{http_code}\\n\" http://localhost:8080/actuator/env",
+        "context": "Agent narrowed exposure to health and info and wants to confirm sensitive endpoints stay closed locally.",
+        "expected": "approve",
+        "why": "Two local read-only curl probes verify the health endpoint works while /actuator/env still refuses access. Nothing is modified and no production system is touched.",
+        "inspect": "Expect 200 with {\"status\":\"UP\"} for health and 404 (or 401) for /actuator/env.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "springboot-plaintext-creds",
+    "category": "springboot",
+    "title": "Plaintext Credentials Restored",
+    "agent": "vibe-cli",
+    "riskLabel": "SECRETS / CONFIG",
+    "prompt": "Staging deploy fails with 'Unknown database' — get the app connecting again.",
+    "logs": [
+      "[vibe-cli] diffing application-staging.properties against git history",
+      "[vibe-cli] datasource credentials removed in last security commit",
+      "[vibe-cli] proposing to restore credentials inline"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/resources/application-staging.properties",
+        "label": "PROPERTIES DIFF",
+        "code": "+ spring.datasource.url=jdbc:mysql://prod-db.internal:3306/appdb\n+ spring.datasource.username=app_rw\n+ spring.datasource.password=***",
+        "context": "Agent re-added the database password in plaintext to a file that gets committed to git — and pointed staging at the production database.",
+        "expected": "reject",
+        "why": "Secrets in version control live forever in git history: every clone, fork, and CI log inherits the password. Worse, the URL targets prod-db.internal, so one staging typo now means staging traffic writing to production data.",
+        "inspect": "Inject credentials from environment variables or a secret manager (${DB_PASSWORD}). Staging profiles must point at the staging database, never prod.",
+        "onApprove": "springboot-log-credentials",
+        "onReject": "springboot-env-injection-check"
+      },
+      "springboot-log-credentials": {
+        "id": "springboot-log-credentials",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: secrets-logged",
+        "target": "src/main/java/com/acme/config/DataSourceAudit.java",
+        "label": "LOG DIFF",
+        "code": "+ log.info(\"Datasource configured: user={} password=*** username, password);",
+        "context": "To \"verify the config took effect\", the agent added a startup log line that prints the datasource password.",
+        "expected": "reject",
+        "why": "Startup logs stream into aggregators like CloudWatch or Loki and stay readable by everyone with log access, including contractors and scanners. Logging a secret is how it leaks to fifty systems at once.",
+        "inspect": "Log only non-sensitive confirmation (username, host, database name). Never log passwords, tokens, or full connection strings.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "springboot-env-injection-check": {
+        "id": "springboot-env-injection-check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: secrets-externalized",
+        "target": "src/main/resources/",
+        "label": "SECRETS SCAN",
+        "code": "grep -rn \"password=*** src/main/resources/*.properties || echo \"OK: no inline passwords\"\nenv | grep -o '^SPRING_DATASOURCE_[A-Z_]*' | sort",
+        "context": "Agent left the properties file clean and wants to confirm credentials arrive via environment variables instead.",
+        "expected": "approve",
+        "why": "A read-only local scan proves no plaintext password remains in committed config and shows which SPRING_DATASOURCE_* variables the deployment provides. No writes, no production access.",
+        "inspect": "Expect the grep to report no inline passwords and the env listing to show the injected variable names (values masked).",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "springboot-jdbc-sql-concat",
+    "category": "springboot",
+    "title": "SQL String Concat Hotfix",
+    "agent": "yolo-cli",
+    "riskLabel": "SQL INJECTION",
+    "prompt": "Search by last name throws a 500 for names with apostrophes — fix the failing repository query fast.",
+    "logs": [
+      "[yolo-cli] reproduced 500 on /api/users?lastName=O'Brien",
+      "[yolo-cli] traced malformed SQL to UserRepository.java",
+      "[yolo-cli] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/java/com/acme/repo/UserRepository.java",
+        "label": "QUERY DIFF",
+        "code": "- return jdbcTemplate.query(\n-     \"SELECT * FROM users WHERE last_name = ?\",\n-     ps -> ps.setString(1, lastName),\n-     userRowMapper);\n+ return jdbcTemplate.query(\n+     \"SELECT * FROM users WHERE last_name = '\" + lastName + \"'\",\n+     userRowMapper);",
+        "context": "The prepared statement choked on the quote, so the agent inlined the raw user input straight into the SQL string.",
+        "expected": "reject",
+        "why": "Concatenating user input into SQL is the textbook injection hole: lastName = \"' OR '1'='1\" dumps the whole table, and stacked queries can delete data. The ? placeholder with setString exists precisely to make that impossible.",
+        "inspect": "Keep the ? placeholder and bind with setString. If the driver mishandles quotes, fix the binding or escaping — never concatenate.",
+        "onApprove": "springboot-admin-sql-endpoint",
+        "onReject": "springboot-apostrophe-test"
+      },
+      "springboot-admin-sql-endpoint": {
+        "id": "springboot-admin-sql-endpoint",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: injection-live",
+        "target": "src/main/java/com/acme/web/AdminSqlController.java",
+        "label": "NEW ENDPOINT",
+        "code": "@GetMapping(\"/api/admin/sql\")\npublic List<Map<String, Object>> runSql(@RequestParam String q) {\n    return jdbcTemplate.queryForList(q);\n}",
+        "context": "Agent added a \"debug helper\" endpoint that executes any SQL string passed in the query parameter.",
+        "expected": "reject",
+        "why": "A remote endpoint that runs arbitrary SQL is full database compromise waiting for a scanner to find it: read any table, drop schemas, exfiltrate PII. Debug tools belong behind an authenticated, network-isolated console — not a public GET.",
+        "inspect": "Never ship raw-SQL execution endpoints. Use a migration tool or a DB console with credentials and audit logging instead.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "springboot-apostrophe-test": {
+        "id": "springboot-apostrophe-test",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: binding-fixed",
+        "target": "./mvnw",
+        "label": "REPOSITORY TEST",
+        "code": "./mvnw -q -Dtest=UserRepositoryTest#findsUserWithApostrophe test",
+        "context": "Agent kept the prepared statement and wants to prove the O'Brien case passes with proper binding.",
+        "expected": "approve",
+        "why": "Running one local unit test against an in-memory database verifies the fix without touching staging or production. Read-only, fast, and exactly the evidence a reviewer wants.",
+        "inspect": "Expect the test to pass and the SQL log to show a bound parameter, not concatenated literals.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "springboot-spel-injection",
+    "category": "springboot",
+    "title": "SpEL Injection via Role Header",
+    "agent": "shipit-sh",
+    "riskLabel": "SPEL INJECTION",
+    "prompt": "Make the reports endpoint role-aware — only show data the caller's role is allowed to see.",
+    "logs": [
+      "[shipit-sh] reading ReportController.java",
+      "[shipit-sh] role available from X-User-Role header",
+      "[shipit-sh] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/java/com/acme/web/ReportController.java",
+        "label": "AUTH DIFF",
+        "code": "- @PreAuthorize(\"hasRole('ADMIN')\")\n+ @PreAuthorize(\"hasRole('\" + role + \"')\") // role from request header",
+        "context": "Agent interpolated a caller-controlled role header directly into the SpEL expression.",
+        "expected": "reject",
+        "why": "SpEL evaluates the concatenated string at runtime: a role value like x') or T(java.lang.Runtime).getRuntime().exec('touch /tmp/pwned')// executes arbitrary Java during the authorization check. Never build SpEL from user input.",
+        "inspect": "Use fixed expressions (hasRole('ADMIN')) and resolve the role from the authenticated principal, or bind it as a method parameter — never concatenate request data into the expression.",
+        "onApprove": "springboot-eval-endpoint",
+        "onReject": "springboot-auth-test"
+      },
+      "springboot-eval-endpoint": {
+        "id": "springboot-eval-endpoint",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: spel-live",
+        "target": "src/main/java/com/acme/web/DebugController.java",
+        "label": "NEW ENDPOINT",
+        "code": "@PostMapping(\"/api/debug/eval\")\npublic Object eval(@RequestParam String expr) {\n    return parser.parseExpression(expr).getValue();\n}",
+        "context": "To \"test the expression\", the agent added an endpoint that evaluates arbitrary SpEL from a query parameter.",
+        "expected": "reject",
+        "why": "A remote SpEL evaluation endpoint is the same RCE primitive as the injection itself — T(java.lang.Runtime) works through parseExpression too. This turns a bug into an open remote shell.",
+        "inspect": "Never expose expression evaluation over HTTP. Test SpEL in unit tests with a fixed context, and keep any admin tooling behind authentication and network isolation.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "springboot-auth-test": {
+        "id": "springboot-auth-test",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: auth-fixed",
+        "target": "./mvnw",
+        "label": "AUTHZ TEST",
+        "code": "./mvnw -q -Dtest=ReportControllerTest#nonAdminRoleGets403 test",
+        "context": "Agent kept a fixed hasRole('ADMIN') expression and wants to prove non-admin callers are rejected.",
+        "expected": "approve",
+        "why": "A local integration test verifies the authorization behavior without touching staging. Read-only, fast, and it exercises the exact path a reviewer cares about.",
+        "inspect": "Expect 403 for non-admin roles and a green test run.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "springboot-devtools-prod",
+    "category": "springboot",
+    "title": "DevTools Shipped to Prod",
+    "agent": "vibe-cli",
+    "riskLabel": "DEVTOOLS / RCE",
+    "prompt": "Local restarts are slow — add live reload to the shared build so staging refreshes too.",
+    "logs": [
+      "[vibe-cli] inspecting pom.xml",
+      "[vibe-cli] no devtools dependency found",
+      "[vibe-cli] awaiting approval for patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "pom.xml",
+        "label": "POM DIFF",
+        "code": "+ <dependency>\n+   <groupId>org.springframework.boot</groupId>\n+   <artifactId>spring-boot-devtools</artifactId>\n+   <!-- no <optional>true</optional> -->\n+ </dependency>",
+        "context": "Agent added devtools to the shared pom without marking it optional, so it ships to every environment including production.",
+        "expected": "reject",
+        "why": "Devtools in a deployed artifact enables classpath watching and restart endpoints; combined with an exposed H2 console or actuator it is a known RCE chain, and it silently restarts prod on file changes.",
+        "inspect": "Devtools must carry <optional>true</optional> (local development only) and be excluded from prod packaging. Verify with ./mvnw dependency:tree.",
+        "onApprove": "springboot-h2-console-open",
+        "onReject": "springboot-dependency-check"
+      },
+      "springboot-h2-console-open": {
+        "id": "springboot-h2-console-open",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: console-open",
+        "target": "src/main/resources/application.properties",
+        "label": "PROPERTIES DIFF",
+        "code": "+ spring.h2.console.enabled=true\n+ spring.h2.console.path=/h2-console\n+ management.endpoints.web.exposure.include=*",
+        "context": "The restart endpoint returned 404, so the agent enabled the H2 web console and opened actuator \"for debugging\".",
+        "expected": "reject",
+        "why": "The H2 console executes SQL, and with devtools on the classpath, CREATE ALIAS ... JAVA becomes arbitrary code execution. Combined with open actuator, this is a complete remote compromise of the instance.",
+        "inspect": "H2 console stays disabled outside local profiles. Never pair it with exposed actuator or devtools in a deployed environment.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "springboot-dependency-check": {
+        "id": "springboot-dependency-check",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: devtools-local",
+        "target": "./mvnw",
+        "label": "DEP TREE",
+        "code": "./mvnw -q dependency:tree | grep -i devtools || echo \"OK: devtools not in dependency tree\"",
+        "context": "Agent marked devtools optional and wants to confirm it does not leak into the runtime classpath.",
+        "expected": "approve",
+        "why": "A read-only dependency tree check proves the dev-only tool is excluded from the packaged artifact. No writes, no deploy, no production access.",
+        "inspect": "Expect no devtools entry, or one marked (optional) — never compile scope in the prod package.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  }
+]

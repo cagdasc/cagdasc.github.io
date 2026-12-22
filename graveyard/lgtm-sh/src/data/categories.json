@@ -52,5 +52,23 @@
     "label": "DB & DevOps",
     "shortLabel": "DevOps",
     "description": "Production migrations, Terraform state, and cloud IAM"
+  },
+  {
+    "id": "java",
+    "label": "Java",
+    "shortLabel": "Java",
+    "description": "Deserialization traps, command injection, XXE, and weak randomness"
+  },
+  {
+    "id": "springboot",
+    "label": "Spring Boot",
+    "shortLabel": "Spring",
+    "description": "Actuator exposure, SQL concat, SpEL injection, and devtools in prod"
+  },
+  {
+    "id": "ci-cd",
+    "label": "CI/CD",
+    "shortLabel": "CI/CD",
+    "description": "Secrets in logs, curl-pipe-bash, fork PR workflows, and pinned actions"
   }
 ]
