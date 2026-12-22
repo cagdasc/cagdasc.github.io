@@ -2,7 +2,7 @@
 
 Daily CLI approval game for developers who want to stop blindly smashing **ENTER** on AI coding agent tool calls.
 
-Autonomous coding agents (`yolo-cli`, `vibe-cli`, `shipit-sh`) stream terminal output and pause before executing shell commands, diffs, manifest changes, or network calls. Inspect the payload before the **8.0s** timer runs out—every approval or rejection branches the follow-up execution step and finishes with a clear educational debrief and a Wordle-style shareable result grid.
+Autonomous coding agents (`yolo-cli`, `vibe-cli`, `shipit-sh`) stream terminal output and pause before executing shell commands, diffs, manifest changes, or network calls. Inspect the payload before the **12.0s** timer runs out—every approval or rejection branches the follow-up execution step and finishes with a clear educational debrief and a Wordle-style shareable result grid.
 
 ## Features
 

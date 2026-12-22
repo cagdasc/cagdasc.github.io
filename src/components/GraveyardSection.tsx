@@ -52,7 +52,7 @@ const GRAVEYARD_APPS: GraveyardAppItem[] = [
     category: 'CLI Challenge',
     stack: 'TypeScript · React · Branching JSON',
     description:
-      'Daily AI agent approval game where you inspect terminal tool calls and catch risky commands before an 8-second timer runs out.',
+      'Daily AI agent approval game where you inspect terminal tool calls and catch risky commands before a 12-second timer runs out.',
     image: lgtmTileImage,
     imageAlt: 'LGTM.SH dark obsidian terminal desk artwork',
     fallbackIcon: 'terminal',

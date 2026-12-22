@@ -91,7 +91,7 @@ export interface UserPreferences {
   themeFollowsSystem: boolean;
 }
 
-export const REACTION_WINDOW_MS = 8000;
+export const REACTION_WINDOW_MS = 12000;
 export const FAST_THRESHOLD_MS = 2500;
 export const DAILY_QUEUE_SIZE = 4;
 export const FREEPLAY_MIX_SIZE = 4;

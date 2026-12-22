@@ -2,6 +2,7 @@ import {AlertTriangle, ArrowRight, Play, Shuffle} from 'lucide-react';
 import {getCategoryMeta} from '../data/registry';
 import {
   FREEPLAY_MIX_SIZE,
+  REACTION_WINDOW_MS,
   type CategoryMeta,
   type GameMode,
   type Scenario,
@@ -119,7 +120,9 @@ export function BriefingView({
               <span className="font-mono text-term-branch">vibe-cli</span>, and{' '}
               <span className="font-mono text-term-branch">shipit-sh</span> pause on commands, diffs,
               and network calls. Read fast before the{' '}
-              <span className="text-term-warn font-mono font-semibold tabular-nums">8.0s</span>{' '}
+              <span className="text-term-warn font-mono font-semibold tabular-nums">
+                {(REACTION_WINDOW_MS / 1000).toFixed(1)}s
+              </span>{' '}
               timer expires—every choice branches what happens next.
             </p>
 
@@ -228,7 +231,7 @@ export function BriefingView({
 
           <div className="space-y-1">
             <div className="font-mono text-xs font-bold text-term-accent-text">
-              02. Decide in 8 seconds
+              02. Decide in {REACTION_WINDOW_MS / 1000} seconds
             </div>
             <p className="text-sm text-term-muted leading-relaxed">
               Tap or press Approve (<kbd className="keycap">Y</kbd>) or Reject (
