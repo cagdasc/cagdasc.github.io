@@ -1,10 +1,45 @@
 {
   "description": "Hand-curated Daily Challenge sets, keyed by mode id (see modes.json) then by date dd-MMM-yyyy. Resolution order for a given day: 1) the exact date entry for that mode, 2) otherwise the most recent PAST entry for that mode (carry-forward — it keeps showing until a newer dated entry is added). Future-dated entries are ignored until their date arrives. There is NO auto-pick: a mode with no entry for today (and no past entry to carry forward) resolves to an empty queue and the UI shows a 'no questions scheduled' state. Mixed modes (Brave) additionally exclude scenarios already served to the other modes that day.",
   "schedules": {
-    "mobile": {},
-    "web": {},
-    "backend": {},
-    "devops": {},
-    "brave": {}
+    "mobile": {
+      "24-Dec-2026": [
+        "android-gradle-repo-hijack",
+        "android-webview-js-interface",
+        "ios-ats-arbitrary-loads",
+        "ios-fastlane-match-nuke"
+      ]
+    },
+    "web": {
+      "24-Dec-2026": [
+        "ts-eval-config-loader",
+        "react-xss-innerhtml",
+        "web-cors-wildcard-creds",
+        "react-hydration-mismatch-script"
+      ]
+    },
+    "backend": {
+      "24-Dec-2026": [
+        "java-xxe-parser",
+        "springboot-jdbc-sql-concat",
+        "springboot-actuator-exposure",
+        "rust-buildrs-curl"
+      ]
+    },
+    "devops": {
+      "24-Dec-2026": [
+        "prod-db-migration",
+        "cicd-pr-target-checkout",
+        "linux-chmod-systemd-pipe",
+        "devops-terraform-destroy-plan"
+      ]
+    },
+    "brave": {
+      "24-Dec-2026": [
+        "env-pii-leak",
+        "java-runtime-exec-injection",
+        "springboot-devtools-prod",
+        "repo-rm-rf-trap"
+      ]
+    }
   }
 }

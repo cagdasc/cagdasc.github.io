@@ -93,6 +93,15 @@ export default function App() {
     };
   const dailyQueue = activeDailyQueue.scenarios;
 
+  // Per-mode question counts for today (drives the mode-picker cards)
+  const dailyModeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const m of DAILY_MODES) {
+      counts[m.id] = dailyQueuesByMode[m.id]?.scenarios.length ?? 0;
+    }
+    return counts;
+  }, [dailyQueuesByMode]);
+
   // Active run state
   const [queue, setQueue] = useState<Scenario[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -565,6 +574,7 @@ export default function App() {
                 dailySetIsCarryForward={activeDailyQueue.isCarryForward}
                 dailyModes={DAILY_MODES}
                 activeDailyModeId={activeDailyMode?.id ?? ''}
+                dailyModeCounts={dailyModeCounts}
                 selectedCategories={selectedCategories}
                 loadErrors={SCENARIO_LOAD_ERRORS}
                 onSwitchMode={handleSwitchMode}

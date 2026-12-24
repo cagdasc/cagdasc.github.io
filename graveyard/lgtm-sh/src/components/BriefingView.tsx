@@ -1,4 +1,4 @@
-import {AlertTriangle, ArrowRight, Play, Shuffle} from 'lucide-react';
+import {AlertTriangle, ArrowRight, Check, Gamepad2, Globe, Play, Server, Shuffle, Smartphone, Swords, Terminal} from 'lucide-react';
 import {getCategoryMeta} from '../data/registry';
 import {
   FREEPLAY_MIX_SIZE,
@@ -23,6 +23,8 @@ interface BriefingViewProps {
   dailySetIsCarryForward: boolean;
   dailyModes: DailyModeMeta[];
   activeDailyModeId: string;
+  /** Today's resolved question count per mode id (drives the picker cards). */
+  dailyModeCounts: Record<string, number>;
   selectedCategories: string[];
   loadErrors: ScenarioLoadError[];
   onSwitchMode: (mode: GameMode) => void;
@@ -33,6 +35,15 @@ interface BriefingViewProps {
   onStartMix: () => void;
   onStartSingleScenario: (scenario: Scenario) => void;
 }
+
+/** Icon per daily mode id; unknown future modes fall back to Gamepad2. */
+const MODE_ICONS: Record<string, typeof Gamepad2> = {
+  mobile: Smartphone,
+  web: Globe,
+  backend: Server,
+  devops: Terminal,
+  brave: Swords,
+};
 
 const UPPERCASE_WORDS = new Set(['XSS', 'CORS', 'PII', 'IAM', 'ESC', 'SQL', 'CSRF', 'ATS', 'CLI']);
 
@@ -61,6 +72,7 @@ export function BriefingView({
   dailySetIsCarryForward,
   dailyModes,
   activeDailyModeId,
+  dailyModeCounts,
   selectedCategories,
   loadErrors,
   onSwitchMode,
@@ -73,7 +85,6 @@ export function BriefingView({
 }: BriefingViewProps) {
   const isDaily = !freeplayEnabled || mode === 'daily';
   const activeDailyMode = dailyModes.find((m) => m.id === activeDailyModeId);
-  const activeDailyModeDescription = activeDailyMode?.description;
   const dailyHasQuestions = isDaily && dailyQueue.length > 0;
 
   const todayTopicHints = Array.from(
@@ -145,37 +156,6 @@ export function BriefingView({
               )}
             </div>
 
-            {/* Daily mode selector (Mobile / Web / Backend / DevOps / Brave) */}
-            {isDaily && dailyModes.length > 0 && (
-              <div className="space-y-1.5 pt-0.5">
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Daily mode">
-                  {dailyModes.map((dailyMode) => {
-                    const active = dailyMode.id === activeDailyModeId;
-                    return (
-                      <button
-                        key={dailyMode.id}
-                        type="button"
-                        onClick={() => onSelectDailyMode(dailyMode.id)}
-                        aria-pressed={active}
-                        className={`btn-tactile px-3 py-1.5 rounded-md border text-xs font-mono font-semibold whitespace-nowrap transition-colors ${
-                          active
-                            ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
-                            : 'bg-term-well border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong'
-                        }`}
-                      >
-                        {dailyMode.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                {activeDailyModeDescription && (
-                  <p className="font-mono text-[11px] text-term-muted/80 leading-relaxed">
-                    {activeDailyModeDescription}
-                  </p>
-                )}
-              </div>
-            )}
-
             {/* Empty state: no curated set for this mode/date (and nothing to carry forward) */}
             {isDaily && !dailyHasQuestions && (
               <div className="rounded-lg bg-term-warn-soft border border-term-warn-border p-3.5 space-y-1.5">
@@ -207,22 +187,7 @@ export function BriefingView({
               timer expires—every choice branches what happens next.
             </p>
 
-            {/* Subtle Daily Topic Hint (no titles/spoilers) */}
-            {isDaily && todayTopicHints.length > 0 && (
-              <p className="font-mono text-xs text-term-muted pt-1 leading-relaxed">
-                <span className="text-term-heading font-semibold">Today&apos;s hints:</span>{' '}
-                {todayTopicHints.map((hint, idx) => (
-                  <span key={hint}>
-                    {idx > 0 && (
-                      <span aria-hidden="true" className="mx-1.5 opacity-60">
-                        ·
-                      </span>
-                    )}
-                    <span className="text-term-warn">{hint}</span>
-                  </span>
-                ))}
-              </p>
-            )}
+            {/* Subtle Daily Topic Hint now lives in the mode picker panel */}
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
@@ -291,6 +256,100 @@ export function BriefingView({
           </div>
         </div>
       </section>
+
+      {/* Daily Mode Picker — prominent card grid */}
+      {isDaily && dailyModes.length > 0 && (
+        <section className="rounded-xl bg-term-panel border border-term-border p-4 sm:p-6 space-y-3.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-bold text-term-heading">Choose your daily mode</h2>
+            <span className="font-mono text-xs text-term-muted tabular-nums">
+              {activeDailyMode
+                ? `${activeDailyMode.label} · ${dailyModeCounts[activeDailyMode.id] ?? 0} question${(dailyModeCounts[activeDailyMode.id] ?? 0) === 1 ? '' : 's'} today`
+                : 'Pick a stack'}
+            </span>
+          </div>
+
+          {/* Today's topic hints for the selected mode (no titles/spoilers) */}
+          {todayTopicHints.length > 0 && (
+            <p className="font-mono text-xs text-term-muted leading-relaxed">
+              <span className="text-term-heading font-semibold">Today&apos;s hints:</span>{' '}
+              {todayTopicHints.map((hint, idx) => (
+                <span key={hint}>
+                  {idx > 0 && (
+                    <span aria-hidden="true" className="mx-1.5 opacity-60">
+                      ·
+                    </span>
+                  )}
+                  <span className="text-term-warn">{hint}</span>
+                </span>
+              ))}
+            </p>
+          )}
+
+          <div
+            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"
+            role="group"
+            aria-label="Daily mode"
+          >
+            {dailyModes.map((dailyMode) => {
+              const active = dailyMode.id === activeDailyModeId;
+              const count = dailyModeCounts[dailyMode.id] ?? 0;
+              const Icon = MODE_ICONS[dailyMode.id] ?? Gamepad2;
+              return (
+                <button
+                  key={dailyMode.id}
+                  type="button"
+                  onClick={() => onSelectDailyMode(dailyMode.id)}
+                  aria-pressed={active}
+                  className={`btn-tactile relative flex flex-col items-start gap-2 rounded-lg border p-3 sm:p-3.5 text-left transition-colors ${
+                    active
+                      ? 'bg-term-accent-soft border-term-accent-border'
+                      : 'bg-term-well border-term-border hover:border-term-border-strong hover:bg-term-elevated'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute top-2 right-2 text-term-accent-text" aria-hidden="true">
+                      <Check className="w-4 h-4" />
+                    </span>
+                  )}
+                  <span
+                    className={`flex items-center justify-center w-9 h-9 rounded-md border ${
+                      active
+                        ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
+                        : 'bg-term-panel border-term-border text-term-muted'
+                    }`}
+                  >
+                    <Icon className="w-5 h-5" />
+                  </span>
+                  <span className="min-w-0">
+                    <span
+                      className={`block font-mono text-sm font-bold ${
+                        active ? 'text-term-accent-text' : 'text-term-heading'
+                      }`}
+                    >
+                      {dailyMode.label}
+                    </span>
+                    <span className="block font-mono text-[11px] text-term-muted leading-snug mt-0.5 line-clamp-2">
+                      {dailyMode.description}
+                    </span>
+                  </span>
+                  <span
+                    className={`mt-auto font-mono text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded border ${
+                      count > 0
+                        ? active
+                          ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
+                          : 'bg-term-info-soft border-term-info-border text-term-info'
+                        : 'bg-term-warn-soft border-term-warn-border text-term-warn'
+                    }`}
+                  >
+                    {count > 0 ? `${count} today` : 'No questions'}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* How to Play */}
       <section className="rounded-xl bg-term-panel border border-term-border p-4 sm:p-6 space-y-4 sm:space-y-5">
