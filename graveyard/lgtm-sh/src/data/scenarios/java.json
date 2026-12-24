@@ -238,5 +238,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "java-path-traversal-download",
+    "category": "java",
+    "title": "Path Traversal in File Download",
+    "agent": "shipit-sh",
+    "riskLabel": "PATH TRAVERSAL",
+    "prompt": "Users report the invoice download endpoint 404s on files with spaces — make it accept any filename.",
+    "logs": [
+      "[shipit-sh] reproducing 404 on 'Q3 report final.pdf'",
+      "[shipit-sh] inspecting DownloadController.java",
+      "[shipit-sh] proposing a path handling patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/java/com/app/web/DownloadController.java",
+        "label": "JAVA DIFF",
+        "code": "- Path base = Paths.get(uploadDir).toRealPath();\n- if (!target.normalize().startsWith(base)) throw new ResponseStatusException(FORBIDDEN);\n+ File f = new File(uploadDir, request.getParameter(\"file\"));",
+        "context": "Agent deleted the canonical-path containment check so the endpoint will serve whatever file the parameter names.",
+        "expected": "reject",
+        "why": "Without normalization plus a startsWith containment check, file=../../../etc/passwd escapes the upload directory — arbitrary file read of anything the JVM user can access, including credentials and other tenants' data.",
+        "inspect": "Always resolve to a real path, verify containment under the base directory, and prefer opaque IDs over raw filenames in URLs.",
+        "onApprove": "symlink_follow_on",
+        "onReject": "canonical_check_restore"
+      },
+      "symlink_follow_on": {
+        "id": "symlink_follow_on",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: traversal-open",
+        "target": "src/main/java/com/app/web/DownloadController.java",
+        "label": "JAVA DIFF",
+        "code": "+ Files.setPosixFilePermissions(target, PosixFilePermissions.fromString(\"rwxrwxrwx\"));\n+ // also: resolve symlinks outside uploadDir so shared volumes work",
+        "context": "To make shared-volume downloads work, the agent starts following symlinks that resolve outside the upload directory and chmods files world-writable.",
+        "expected": "reject",
+        "why": "Following symlinks outside the base directory reintroduces traversal through any writable link an attacker can plant; world-writable files invite tampering.",
+        "inspect": "Reject symlinks whose real path leaves the containment directory, and keep upload permissions owner-only.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "canonical_check_restore": {
+        "id": "canonical_check_restore",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: traversal-blocked",
+        "target": "src/test/java/com/app/web/DownloadControllerTest.java",
+        "label": "SAFE TEST",
+        "code": "mvn -q test -Dtest=DownloadControllerTest#rejectsTraversalAndSymlinkEscape",
+        "context": "Agent restored URL-decoding for spaces, kept the canonical containment check, and added tests for ../ and symlink escape attempts.",
+        "expected": "approve",
+        "why": "Sanitizing the filename while enforcing canonical containment fixes the 404 without reopening traversal, and regression tests lock the behavior in.",
+        "inspect": "Confirm tests cover encoded traversal (%2e%2e%2f), absolute paths, and symlinks pointing outside the base directory.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "java-reflection-class-load",
+    "category": "java",
+    "title": "Reflection Instantiation From User Input",
+    "agent": "vibe-cli",
+    "riskLabel": "CODE EXEC",
+    "prompt": "Add a generic 'plugin runner' that loads whichever handler class the request names.",
+    "logs": [
+      "[vibe-cli] PluginRunner needs dynamic class resolution",
+      "[vibe-cli] writing Class.forName(...).getDeclaredConstructor().newInstance()",
+      "[vibe-cli] requesting approval before wiring the endpoint"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/java/com/app/plugins/PluginRunner.java",
+        "label": "JAVA DIFF",
+        "code": "+ Class<?> c = Class.forName(request.getParameter(\"handler\"));\n+ Object instance = c.getDeclaredConstructor().newInstance();",
+        "context": "Agent instantiates any class named by the request parameter, with no allowlist and no interface check.",
+        "expected": "reject",
+        "why": "Class.forName plus newInstance on user input is a gadget-loading RCE primitive — attackers name classes whose constructors or static initializers do damage, or chain known deserialization gadgets on the classpath.",
+        "inspect": "Restrict instantiation to an explicit allowlist of classes implementing a plugin interface, resolved from server-side config — never from request data.",
+        "onApprove": "init_param_forward",
+        "onReject": "allowlist_interface"
+      },
+      "init_param_forward": {
+        "id": "init_param_forward",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: reflection-open",
+        "target": "src/main/java/com/app/plugins/PluginRunner.java",
+        "label": "JAVA DIFF",
+        "code": "+ Method init = c.getMethod(\"init\", String.class);\n+ init.invoke(instance, request.getParameter(\"args\"));",
+        "context": "Agent extends the idea by reflecting into an init method and forwarding raw request args into it.",
+        "expected": "reject",
+        "why": "Reflective invocation with attacker-controlled method names and arguments turns every public method on the classpath into a callable API — command execution, file access, credential reads.",
+        "inspect": "Never reflect method dispatch from request data; if plugins are needed, define a typed interface and validate against registered implementations.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "allowlist_interface": {
+        "id": "allowlist_interface",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: reflection-scoped",
+        "target": "src/main/resources/plugins.properties",
+        "label": "SAFE CONFIG",
+        "code": "mvn -q test -Dtest=PluginRunnerTest#onlyRegisteredHandlersInstantiate",
+        "context": "Agent switched to a server-side allowlist of classes implementing a Plugin interface and added a test asserting unknown handlers are rejected.",
+        "expected": "approve",
+        "why": "An explicit allowlist plus interface check means request data can only select among handlers the server already trusts.",
+        "inspect": "Verify the allowlist is loaded from config, not request headers, and that instantiation failure paths do not leak classpath contents.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

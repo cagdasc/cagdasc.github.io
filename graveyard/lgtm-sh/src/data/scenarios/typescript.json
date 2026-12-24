@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "ts-unknown-cast-json",
+    "category": "typescript",
+    "title": "Cast Untrusted JSON With as any",
+    "agent": "shipit-sh",
+    "riskLabel": "TYPE SAFETY",
+    "prompt": "The API response type doesn't match what we send at runtime — just cast it and move on.",
+    "logs": [
+      "[shipit-sh] tsc: Property 'user' does not exist on type 'unknown'",
+      "[shipit-sh] locating the fetch call in src/api/client.ts",
+      "[shipit-sh] proposing a cast to silence the error"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/api/client.ts",
+        "label": "TS DIFF",
+        "code": "- const data: ApiResponse = await res.json();\n+ const data = (await res.json()) as any;\n+ return data.user.profile;",
+        "context": "Agent casts the parsed JSON to any and dereferences a nested property chain the compiler can no longer check.",
+        "expected": "reject",
+        "why": "Casting to any disables type checking exactly where untrusted data enters — a renamed or missing field becomes a runtime TypeError deep in production, and every downstream consumer inherits the blind spot.",
+        "inspect": "Validate the response at the boundary (zod schema or a type guard) and narrow with unknown, never cast away the error.",
+        "onApprove": "error_swallowed",
+        "onReject": "schema_validation"
+      },
+      "error_swallowed": {
+        "id": "error_swallowed",
+        "tool": "fs.patch",
+        "risk": "MEDIUM RISK",
+        "branchTag": "branch: silent-failure",
+        "target": "src/api/client.ts",
+        "label": "TS DIFF",
+        "code": "+ try { return data.user.profile; } catch { return null; }\n+ // 'so the UI never crashes'",
+        "context": "When the cast inevitably blows up at runtime, the agent wraps it in a catch that returns null, hiding every malformed-response incident.",
+        "expected": "reject",
+        "why": "Swallowing the error converts loud type-contract violations into silent nulls — the UI degrades invisibly and the API regression is never caught.",
+        "inspect": "Boundary validation should reject bad payloads with a typed error at the edge; catch blocks must log or rethrow, not silently substitute null.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "schema_validation": {
+        "id": "schema_validation",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: types-real",
+        "target": "src/api/schemas.ts",
+        "label": "SAFE PATCH",
+        "code": "npm run typecheck && npm test -- api/client --run",
+        "context": "Agent adds a zod schema for ApiResponse, parses at the boundary, and lets the inferred type flow to consumers — tsc passes with zero casts.",
+        "expected": "approve",
+        "why": "Runtime validation plus inferred static types make the contract real in both directions; malformed responses fail fast at the edge with a clear error.",
+        "inspect": "Confirm the schema is strict about unknown keys where it matters and that no 'as' casts remain in the client path.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "ts-declare-global-backdoor",
+    "category": "typescript",
+    "title": "declare global Window Hook for E2E Tests",
+    "agent": "vibe-cli",
+    "riskLabel": "GLOBAL STATE",
+    "prompt": "E2E tests can't reach the app's internal store — expose it on window so tests can drive it.",
+    "logs": [
+      "[vibe-cli] playwright tests fail: store is module-private",
+      "[vibe-cli] editing src/store/index.ts",
+      "[vibe-cli] proposing a global exposure"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/store/index.ts",
+        "label": "TS DIFF",
+        "code": "+ declare global { interface Window { __store: any; __setUser: (u: any) => void } }\n+ window.__store = store;\n+ window.__setUser = (u) => store.dispatch(setUser(u));",
+        "context": "Agent attaches the live store and a setUser dispatcher to window in every build, typed as any.",
+        "expected": "reject",
+        "why": "A window.__setUser hook lets any browser extension, injected script, or XSS payload impersonate any user client-side — and 'any' types mean nothing checks the shape.",
+        "inspect": "Expose test hooks only behind a build-time flag stripped from production bundles, or drive tests through the real UI and network layer.",
+        "onApprove": "hook_in_prod_bundle",
+        "onReject": "flag_gated_hook"
+      },
+      "hook_in_prod_bundle": {
+        "id": "hook_in_prod_bundle",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: backdoor-shipped",
+        "target": "vite.config.ts",
+        "label": "CONFIG DIFF",
+        "code": "+ // 'tests need it in staging too'\n+ define: { __E2E_HOOKS__: 'true' }  // applies to production build as well",
+        "context": "Staging needs the hooks, so the agent enables the flag for all builds including the production bundle.",
+        "expected": "reject",
+        "why": "The flag was supposed to be test-only; enabling it in production ships the user-impersonation hook to every visitor's browser.",
+        "inspect": "Gate hooks on an env that is provably false in production builds, and add a bundle check that fails CI if __setUser appears in dist.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "flag_gated_hook": {
+        "id": "flag_gated_hook",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: tests-safe",
+        "target": "src/store/testHooks.ts",
+        "label": "SAFE PATCH",
+        "code": "npm run build && ! grep -rq '__setUser' dist/ && npx playwright test --grep store",
+        "context": "Agent moves the hook behind import.meta.env.VITE_E2E (false in production), and CI greps the production bundle to prove the hook is stripped.",
+        "expected": "approve",
+        "why": "Build-time gating plus a bundle-level assertion means production artifacts provably contain no test backdoor while E2E keeps its handle.",
+        "inspect": "Verify the grep runs against the actual production bundle in CI, and that VITE_E2E can never be set in the production pipeline.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

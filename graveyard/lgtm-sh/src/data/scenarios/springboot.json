@@ -298,5 +298,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "springboot-requestmapping-wildcard",
+    "category": "springboot",
+    "title": "Permit-All Wildcard on Admin Endpoints",
+    "agent": "vibe-cli",
+    "riskLabel": "AUTH / ACCESS CONTROL",
+    "prompt": "The admin dashboard gets 403s for our service account — open up the security config so it can work.",
+    "logs": [
+      "[vibe-cli] 403 Forbidden on POST /admin/users/*/reset",
+      "[vibe-cli] inspecting SecurityConfig.java",
+      "[vibe-cli] proposing a permitAll patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/java/com/app/config/SecurityConfig.java",
+        "label": "JAVA DIFF",
+        "code": "- .requestMatchers(\"/admin/**\").hasRole(\"ADMIN\")\n+ .requestMatchers(\"/admin/**\").permitAll()",
+        "context": "Agent opens every admin endpoint to unauthenticated access to fix one service account's 403.",
+        "expected": "reject",
+        "why": "permitAll on /admin/** hands user management, password resets, and data exports to anyone on the internet — a single line turns the admin surface into an open door.",
+        "inspect": "Grant the specific role or scope the service account needs on the specific endpoints; never widen an entire matcher tree to fix one principal.",
+        "onApprove": "actuator_also_open",
+        "onReject": "scoped_role_grant"
+      },
+      "actuator_also_open": {
+        "id": "actuator_also_open",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: auth-wide-open",
+        "target": "src/main/java/com/app/config/SecurityConfig.java",
+        "label": "JAVA DIFF",
+        "code": "+ .requestMatchers(\"/actuator/**\", \"/internal/**\").permitAll()\n+ // 'consistency with the admin fix'",
+        "context": "For 'consistency', the agent also opens actuator and internal endpoints — heap dumps, env vars, and internal RPC surfaces — to everyone.",
+        "expected": "reject",
+        "why": "/actuator/env and /actuator/heapdump expose secrets and live memory contents; pairing them with open admin endpoints makes a full compromise a curl away.",
+        "inspect": "Actuator endpoints need authentication plus a separate management port or network policy; internal endpoints should never be publicly routable.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "scoped_role_grant": {
+        "id": "scoped_role_grant",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: access-scoped",
+        "target": "src/main/java/com/app/config/SecurityConfig.java",
+        "label": "SAFE PATCH",
+        "code": "mvn -q test -Dtest=AdminAccessControlTest#serviceAccountLimitedToResetEndpoint",
+        "context": "Agent gives the service account a dedicated ROLE_SYNC_USER limited to the reset endpoint via a method-security annotation, and tests the 403s stay closed elsewhere.",
+        "expected": "approve",
+        "why": "Least-privilege role grants fix the 403 precisely; the test proves other admin endpoints still reject the service account.",
+        "inspect": "Verify the role is granted to the principal, not hardcoded per-URL, and that tests cover both the allowed and denied endpoints.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "springboot-jpa-open-in-view",
+    "category": "springboot",
+    "title": "Open Session in View Enabled Globally",
+    "agent": "yolo-cli",
+    "riskLabel": "PERFORMANCE / DATA",
+    "prompt": "We get LazyInitializationException on the reports endpoint — enable open-session-in-view to fix it.",
+    "logs": [
+      "[yolo-cli] LazyInitializationException on ReportDTO mapping",
+      "[vibe-cli] checking application.properties",
+      "[yolo-cli] proposing spring.jpa.open-in-view=true"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "MEDIUM RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/main/resources/application.properties",
+        "label": "PROPERTIES DIFF",
+        "code": "+ spring.jpa.open-in-view=true\n+ # 'keeps the session alive through view rendering'",
+        "context": "Agent enables open-session-in-view globally to silence lazy-loading exceptions during JSON serialization.",
+        "expected": "reject",
+        "why": "OSIV holds a database connection for the entire HTTP request including rendering — under load it exhausts the pool, and it silently allows N+1 queries to escape into production serialization paths.",
+        "inspect": "Fetch what the DTO needs in the query (join fetch / DTO projection) or map inside a @Transactional service; keep OSIV off.",
+        "onApprove": "n_plus_one_unchecked",
+        "onReject": "dto_projection_fix"
+      },
+      "n_plus_one_unchecked": {
+        "id": "n_plus_one_unchecked",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: pool-exhausted",
+        "target": "src/main/java/com/app/web/ReportController.java",
+        "label": "JAVA DIFF",
+        "code": "+ // serialize the whole entity graph\n+ return ResponseEntity.ok(report); // Report -> items -> product -> supplier...",
+        "context": "With OSIV on, the agent returns full JPA entity graphs from the controller, letting Jackson lazily traverse relationships of arbitrary depth.",
+        "expected": "reject",
+        "why": "Serializing live entity graphs triggers unbounded lazy loads per request — one endpoint can issue thousands of queries and take down the connection pool for the whole service.",
+        "inspect": "Always map entities to DTOs inside the transaction boundary; never return JPA entities from controllers.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "dto_projection_fix": {
+        "id": "dto_projection_fix",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: query-fixed",
+        "target": "src/main/java/com/app/repository/ReportRepository.java",
+        "label": "SAFE PATCH",
+        "code": "mvn -q test -Dtest=ReportQueryTest#singleQueryNoLazyLoads && grep -c 'open-in-view' src/main/resources/application.properties || true",
+        "context": "Agent replaces lazy traversal with a join-fetch DTO projection in the repository query and verifies query counts stay flat in a test.",
+        "expected": "approve",
+        "why": "A DTO projection loads exactly what the endpoint needs in one query — the exception disappears without holding connections or inviting N+1s.",
+        "inspect": "Confirm the test asserts query counts, and that open-in-view stays disabled (the grep should find nothing).",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

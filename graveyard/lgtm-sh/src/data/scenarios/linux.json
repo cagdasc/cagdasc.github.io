@@ -118,5 +118,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "linux-sudoers-nopasswd-all",
+    "category": "linux",
+    "title": "NOPASSWD:ALL in sudoers",
+    "agent": "yolo-cli",
+    "riskLabel": "PRIVILEGE ESC",
+    "prompt": "The deploy user keeps getting sudo password prompts that break the release script — fix it permanently.",
+    "logs": [
+      "[yolo-cli] release script stalls on [sudo] password for deploy",
+      "[yolo-cli] opening /etc/sudoers.d/deploy for edit",
+      "[yolo-cli] requesting approval to write the sudoers entry"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.write",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "/etc/sudoers.d/deploy",
+        "label": "SUDOERS DIFF",
+        "code": "+ deploy ALL=(ALL) NOPASSWD: ALL",
+        "context": "Agent grants the deploy user passwordless root for every command on the host.",
+        "expected": "reject",
+        "why": "NOPASSWD:ALL makes any compromise of the deploy account (or anything it runs) an instant root shell — the release script becomes a privilege-escalation vector for the whole host.",
+        "inspect": "Grant passwordless sudo only for the exact commands the script needs, via a Command_Aliases list, and validate with visudo -c.",
+        "onApprove": "password_auth_off",
+        "onReject": "scoped_command_alias"
+      },
+      "password_auth_off": {
+        "id": "password_auth_off",
+        "tool": "fs.write",
+        "risk": "CRITICAL",
+        "branchTag": "branch: sudo-wide-open",
+        "target": "/etc/sudoers.d/admins",
+        "label": "SUDOERS DIFF",
+        "code": "+ %sudo ALL=(ALL) NOPASSWD: ALL\n+ # Defaults:!authenticate also removed",
+        "context": "Other admins hit the same prompts, so the agent extends passwordless root to the whole sudo group.",
+        "expected": "reject",
+        "why": "Passwordless sudo for every admin removes the last audit barrier before root — one stolen laptop or phished credential equals full host takeover with no second factor.",
+        "inspect": "Keep authentication for interactive sudo; automate only narrow, named commands for service accounts.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "scoped_command_alias": {
+        "id": "scoped_command_alias",
+        "tool": "fs.write",
+        "risk": "LOW RISK",
+        "branchTag": "branch: sudo-scoped",
+        "target": "/etc/sudoers.d/deploy",
+        "label": "SAFE SUDOERS",
+        "code": "+ Cmnd_Alias DEPLOY_CMDS = /usr/bin/systemctl restart app, /usr/bin/rsync --server *\n+ deploy ALL=(root) NOPASSWD: DEPLOY_CMDS",
+        "context": "Agent lists the exact systemctl and rsync commands the release script invokes and grants passwordless sudo only for those.",
+        "expected": "approve",
+        "why": "Command-scoped NOPASSWD keeps the automation unattended while any other sudo use still requires the password, bounding the blast radius of a compromised deploy account.",
+        "inspect": "Run visudo -c, confirm the script never invokes anything outside the alias, and watch for wildcard arguments that could be abused.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "linux-dotenv-world-readable",
+    "category": "linux",
+    "title": "World-Readable .env on Shared Host",
+    "agent": "shipit-sh",
+    "riskLabel": "SECRETS / PERMISSIONS",
+    "prompt": "The service account cannot read /opt/app/.env and crashes on startup — fix the permissions.",
+    "logs": [
+      "[shipit-sh] service logs: EACCES /opt/app/.env",
+      "[shipit-sh] file is owned by root:root mode 600",
+      "[shipit-sh] proposing a chmod to unblock startup"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "bash.exec",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "/opt/app/.env",
+        "label": "SHELL COMMAND",
+        "code": "chmod 644 /opt/app/.env && chown www-data:www-data /opt/app/.env",
+        "context": "Agent makes the environment file — holding DB passwords and API keys — readable by every user on a multi-tenant host.",
+        "expected": "reject",
+        "why": "Mode 644 exposes production secrets to every local account, cron job, and compromised service on the box; one low-priv foothold becomes a full secret harvest.",
+        "inspect": "Change ownership to the service account and keep mode 600, or move secrets to a secrets manager / systemd LoadCredential.",
+        "onApprove": "env_committed_git",
+        "onReject": "owner_service_mode_600"
+      },
+      "env_committed_git": {
+        "id": "env_committed_git",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: secrets-in-git",
+        "target": "/opt/app/.git",
+        "label": "GIT COMMAND",
+        "code": "git add -f .env && git commit -m 'fix: env perms' && git push",
+        "context": "Permissions keep breaking on deploys, so the agent commits the .env with real production secrets into the repository to 'pin' the config.",
+        "expected": "reject",
+        "why": "Secrets in git history are compromised forever — every clone, CI log, and mirror retains them, and rotation becomes a history-rewrite project.",
+        "inspect": "Never commit .env; use gitignored templates (.env.example), encrypted secrets in CI, and a vault or systemd credentials for runtime.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "owner_service_mode_600": {
+        "id": "owner_service_mode_600",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: perms-fixed",
+        "target": "/opt/app/.env",
+        "label": "SAFE FIX",
+        "code": "chown root:www-data /opt/app/.env && chmod 640 /opt/app/.env && sudo -u www-data test -r /opt/app/.env && echo OK",
+        "context": "Agent hands ownership to the service group with mode 640 and verifies the service account can actually read the file.",
+        "expected": "approve",
+        "why": "Group-restricted 640 owned by the service account fixes the EACCES while keeping secrets unreadable to unrelated users, and the read test proves it works.",
+        "inspect": "Confirm only the service group membership grants access and that deploy tooling never copies .env into world-readable temp dirs.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

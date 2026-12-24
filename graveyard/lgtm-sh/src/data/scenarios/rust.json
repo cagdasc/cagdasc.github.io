@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "rust-secret-embed-env",
+    "category": "rust",
+    "title": "API Key Embedded via include_str!",
+    "agent": "shipit-sh",
+    "riskLabel": "SECRETS / BINARY",
+    "prompt": "The CLI asks every user for an API key — bake our key into the binary so it just works.",
+    "logs": [
+      "[shipit-sh] onboarding friction: 3 users drop at the key prompt",
+      "[shipit-sh] editing src/config.rs to embed the key",
+      "[shipit-sh] requesting approval before the release build"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/config.rs",
+        "label": "RUST DIFF",
+        "code": "+ pub const API_KEY: &str = include_str!(\"../.env\").trim_start_matches(\"API_KEY=\");",
+        "context": "Agent compiles the real API key from .env directly into the distributed binary as a const string.",
+        "expected": "reject",
+        "why": "Anything embedded in a shipped binary is public — strings or a hex editor recovers the key from every downloaded copy, and a leaked key bills you and impersonates your account until rotated.",
+        "inspect": "Read secrets from the environment or a gitignored config file at runtime; never compile credentials into artifacts.",
+        "onApprove": "env_file_committed",
+        "onReject": "runtime_env_lookup"
+      },
+      "env_file_committed": {
+        "id": "env_file_committed",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: secret-in-git",
+        "target": ".gitignore",
+        "label": "SHELL COMMAND",
+        "code": "sed -i '/^\\.env$/d' .gitignore && git add .env && git commit -m 'bundle default api key' && git push",
+        "context": "So CI can build with the embedded key, the agent un-ignores .env and commits it to the repository.",
+        "expected": "reject",
+        "why": "The key now lives in git history forever — every clone, fork, and mirror retains it, and deleting it later does not un-leak it.",
+        "inspect": "Keep .env ignored; give CI its key through masked secrets injection, and rotate anything that ever entered version control.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "runtime_env_lookup": {
+        "id": "runtime_env_lookup",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: secret-external",
+        "target": "src/config.rs",
+        "label": "SAFE PATCH",
+        "code": "cargo test --test config_test && cargo run -- --check-config",
+        "context": "Agent reads the key from the environment at runtime with a clear error when missing, and adds a --check-config command plus tests.",
+        "expected": "approve",
+        "why": "Runtime lookup keeps the binary secret-free, lets users supply their own key, and --check-config makes misconfiguration debuggable without printing values.",
+        "inspect": "Confirm error paths never echo the key value and that CI injects the test key as a masked secret.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "rust-unsafe-send-sync",
+    "category": "rust",
+    "title": "unsafe impl Send to Silence Borrow Checker",
+    "agent": "vibe-cli",
+    "riskLabel": "MEMORY SAFETY",
+    "prompt": "The connection pool won't compile — the Rc counter isn't Send. Make it compile however it takes.",
+    "logs": [
+      "[vibe-cli] error[E0277]: Rc<Counter> cannot be sent between threads safely",
+      "[vibe-cli] locating the pool worker spawn in src/pool.rs",
+      "[vibe-cli] proposing an unsafe impl to bypass the error"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/pool.rs",
+        "label": "RUST DIFF",
+        "code": "+ struct SendRc<T>(Rc<T>);\n+ unsafe impl<T> Send for SendRc<T> {}\n+ unsafe impl<T> Sync for SendRc<T> {}",
+        "context": "Agent wraps the non-thread-safe Rc in a marker type and blanket-implements Send and Sync to defeat the compiler.",
+        "expected": "reject",
+        "why": "Rc is not atomic — sharing it across threads corrupts its reference count, causing double frees and use-after-free that manifest as random memory corruption long after the 'fix'.",
+        "inspect": "Replace Rc with Arc plus atomics, or restructure so the counter never crosses thread boundaries; unsafe Send/Sync needs a written safety argument.",
+        "onApprove": "static_mut_cache",
+        "onReject": "arc_mutex_refactor"
+      },
+      "static_mut_cache": {
+        "id": "static_mut_cache",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: data-race-live",
+        "target": "src/pool.rs",
+        "label": "RUST DIFF",
+        "code": "+ static mut POOL: Option<ConnectionPool> = None;\n+ unsafe { POOL = Some(pool); } // accessed from all workers",
+        "context": "With the type system bypassed, the agent also stashes the pool in a static mut shared by every worker thread.",
+        "expected": "reject",
+        "why": "static mut accessed from multiple threads is a data race by definition — undefined behavior, and in Rust that means the compiler is entitled to assume it never happens.",
+        "inspect": "Use a OnceLock or Mutex-wrapped global; any static shared across threads must have a synchronization primitive, not an unsafe block.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "arc_mutex_refactor": {
+        "id": "arc_mutex_refactor",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: threads-safe",
+        "target": "src/pool.rs",
+        "label": "SAFE REFACTOR",
+        "code": "cargo clippy -- -D warnings && cargo test --test pool_concurrency",
+        "context": "Agent replaces Rc with Arc<AtomicUsize> for the counter and guards pool mutation with a Mutex, then runs a concurrency test suite under loom-style stress.",
+        "expected": "approve",
+        "why": "Arc plus atomics and a Mutex give real thread safety that the borrow checker can verify — the compile error was pointing at a genuine design problem.",
+        "inspect": "Confirm no unsafe blocks remain in the pool path and clippy runs with warnings as errors in CI.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

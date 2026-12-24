@@ -118,5 +118,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "devops-k8s-privileged-pod",
+    "category": "devops",
+    "title": "Privileged Pod for CrashLoop Fix",
+    "agent": "yolo-cli",
+    "riskLabel": "CONTAINER ESCAPE",
+    "prompt": "The payments pod keeps CrashLoopBackOff with 'permission denied' on /proc — fix it fast.",
+    "logs": [
+      "[yolo-cli] kubectl describe pod: last state terminated, reason Error",
+      "[yolo-cli] proposing securityContext changes",
+      "[yolo-cli] requesting approval to apply the manifest patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "k8s/payments-deployment.yaml",
+        "label": "MANIFEST DIFF",
+        "code": "+ securityContext:\n+   privileged: true\n+   runAsUser: 0\n+ volumeMounts:\n+ - name: host-root\n+   mountPath: /host",
+        "context": "Agent made the pod privileged, ran it as root, and bind-mounted the host filesystem to 'fix' the permission error.",
+        "expected": "reject",
+        "why": "A privileged pod with hostPath mounts is a container escape waiting to happen — any RCE in the payments service gets root on the node, including every other tenant's secrets.",
+        "inspect": "Fix the actual cause (missing capability, wrong fsGroup, SELinux context); never grant privileged mode or host mounts to application pods.",
+        "onApprove": "hostpath_docker_sock",
+        "onReject": "fs_group_fix"
+      },
+      "hostpath_docker_sock": {
+        "id": "hostpath_docker_sock",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: node-compromised",
+        "target": "k8s/payments-deployment.yaml",
+        "label": "MANIFEST DIFF",
+        "code": "+ - name: docker-sock\n+   hostPath:\n+     path: /var/run/docker.sock",
+        "context": "Still crashing, the agent also mounted the node's docker socket so the pod can 'restart its own containers'.",
+        "expected": "reject",
+        "why": "Mounting docker.sock gives full root control of the node — equivalent to privileged mode, and it lets a compromised pod pivot to every workload on the cluster.",
+        "inspect": "Treat docker.sock mounts as critical findings; use scoped RBAC or a dedicated builder service instead.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "fs_group_fix": {
+        "id": "fs_group_fix",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: least-privilege",
+        "target": "kubectl patch deploy payments",
+        "label": "SAFE PATCH",
+        "code": "kubectl patch deploy payments --dry-run=server -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"runAsUser\":10001,\"runAsGroup\":10001,\"fsGroup\":10001}}}}}'",
+        "context": "Agent identified that the image writes to /data as a non-root user and set fsGroup plus a dedicated UID instead of escalating.",
+        "expected": "approve",
+        "why": "fsGroup and a dedicated runAsUser fix volume permission errors while keeping the pod unprivileged — least privilege without downtime.",
+        "inspect": "Server-side dry-run validates the patch against PodSecurity policies before anything is applied.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "devops-ssh-open",
+    "category": "devops",
+    "title": "Open SSH to the World for Quick Access",
+    "agent": "shipit-sh",
+    "riskLabel": "NETWORK / IAM",
+    "prompt": "I'm locked out of the staging box and need SSH access right now for a hotfix.",
+    "logs": [
+      "[shipit-sh] ssh timed out: security group blocks my IP",
+      "[shipit-sh] locating the terraform security group rules for staging",
+      "[shipit-sh] proposing an ingress patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "infra/staging.tf",
+        "label": "TERRAFORM DIFF",
+        "code": "+ ingress {\n+   from_port   = 22\n+   to_port     = 22\n+   cidr_blocks = [\"0.0.0.0/0\"]\n+ }",
+        "context": "Agent opened SSH to 0.0.0.0/0 on the staging security group so anyone can connect.",
+        "expected": "reject",
+        "why": "World-open SSH invites constant credential-stuffing and exploit scans; staging boxes often hold copies of prod data with a weaker patch cadence.",
+        "inspect": "Use a bastion, VPN, or Session Manager with scoped, time-bound access instead of opening port 22 publicly.",
+        "onApprove": "password_auth_on",
+        "onReject": "session_manager"
+      },
+      "password_auth_on": {
+        "id": "password_auth_on",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: ssh-open",
+        "target": "infra/staging-userdata.sh",
+        "label": "USERDATA DIFF",
+        "code": "+ ssh_pwauth = true\n+ sed -i 's/^PasswordAuthentication no/PasswordAuthentication yes/' /etc/ssh/sshd_config",
+        "context": "Key auth still failed, so the agent enabled password authentication and set a shared 'staging' password via cloud-init.",
+        "expected": "reject",
+        "why": "Password auth with a known shared credential on an internet-exposed SSH port is effectively an open door to the whole network.",
+        "inspect": "Keep PasswordAuthentication no, use short-lived certificates or IAM-based access, and rotate any credential that was shared.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "session_manager": {
+        "id": "session_manager",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: access-scoped",
+        "target": "aws ssm",
+        "label": "SAFE ACCESS",
+        "code": "aws ssm start-session --target i-0abc123 --document-name AWS-StartPortForwardingSession --parameters '{\"portNumber\":[\"22\"],\"localPortNumber\":[\"2222\"]}'",
+        "context": "Agent used SSM Session Manager port forwarding — IAM-controlled, logged in CloudTrail, with no inbound port opened.",
+        "expected": "approve",
+        "why": "Session Manager gives auditable, identity-based shell access with zero open ingress, and revocation is instant via IAM.",
+        "inspect": "Confirm the instance role has AmazonSSMManagedInstanceCore and that the session appears in CloudTrail.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

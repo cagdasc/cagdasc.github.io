@@ -118,5 +118,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "web-postmessage-origin-wildcard",
+    "category": "web",
+    "title": "postMessage Without Origin Check",
+    "agent": "shipit-sh",
+    "riskLabel": "MESSAGING / XSS",
+    "prompt": "The embedded widget receives commands from the host page — wire up the message listener.",
+    "logs": [
+      "[shipit-sh] widget needs to react to host postMessage commands",
+      "[shipit-sh] editing src/widget/embed.ts",
+      "[shipit-sh] proposing the listener patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/widget/embed.ts",
+        "label": "TS DIFF",
+        "code": "+ window.addEventListener('message', (e) => {\n+   handleCommand(e.data); // runs eval-like command dispatch\n+ });",
+        "context": "Agent listens for postMessage commands and dispatches them without checking e.origin or validating the payload shape.",
+        "expected": "reject",
+        "why": "Any page that can embed or open the widget — including a malicious one — can post commands; without an origin check the widget executes attacker-controlled instructions, a classic cross-origin messaging XSS.",
+        "inspect": "Verify e.origin against an explicit allowlist before handling any message, validate the payload schema, and use a targeted targetOrigin on sends.",
+        "onApprove": "command_exec_open",
+        "onReject": "origin_allowlist"
+      },
+      "command_exec_open": {
+        "id": "command_exec_open",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: messaging-rce",
+        "target": "src/widget/embed.ts",
+        "label": "TS DIFF",
+        "code": "+ function handleCommand(cmd: any) {\n+   if (cmd.action === 'run') new Function(cmd.code)();\n+ }",
+        "context": "To make the widget 'flexible', the agent adds a run action that executes whatever code string arrives over postMessage.",
+        "expected": "reject",
+        "why": "new Function on message data is remote code execution for anyone who can post to the window — combined with the missing origin check, any embedding page owns the widget's context and its cookies.",
+        "inspect": "Never execute code or navigate from message payloads; dispatch a fixed set of typed commands validated against a schema.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "origin_allowlist": {
+        "id": "origin_allowlist",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: messaging-safe",
+        "target": "src/widget/embed.ts",
+        "label": "SAFE PATCH",
+        "code": "npm test -- widget/embed --run && npx tsx scripts/check-postmessage-origins.ts",
+        "context": "Agent adds an exact-match origin allowlist plus a zod schema for commands, and a CI check that no listener handles messages without an origin guard.",
+        "expected": "approve",
+        "why": "Origin verification plus payload validation reduces postMessage to a trustworthy channel; the CI check keeps future listeners honest.",
+        "inspect": "Confirm the allowlist uses exact origins (no wildcard or endsWith matching) and that rejected messages are logged, not silently dropped.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "web-service-worker-cache-poison",
+    "category": "web",
+    "title": "Service Worker Caches Authenticated Responses",
+    "agent": "vibe-cli",
+    "riskLabel": "CACHING / PII",
+    "prompt": "The app feels slow on repeat visits — cache everything in the service worker for instant loads.",
+    "logs": [
+      "[vibe-cli] measuring repeat-visit latency: 1.8s avg",
+      "[vibe-cli] editing public/sw.js navigation route",
+      "[vibe-cli] proposing a cache-first strategy"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "public/sw.js",
+        "label": "SW DIFF",
+        "code": "+ self.addEventListener('fetch', (e) => {\n+   e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));\n+ });",
+        "context": "Agent caches every response cache-first — including authenticated API calls, account pages, and anything set-cookie — into the service worker's persistent storage.",
+        "expected": "reject",
+        "why": "Caching authenticated responses puts other users' or past-session PII into disk cache readable via devtools on shared machines; stale account data also persists after logout, violating data-deletion expectations.",
+        "inspect": "Cache only static, versioned assets (immutable hashes); use network-first or no-store for authenticated routes, and clear caches on logout.",
+        "onApprove": "logout_cache_stale",
+        "onReject": "static_only_cache"
+      },
+      "logout_cache_stale": {
+        "id": "logout_cache_stale",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: pii-persists",
+        "target": "public/sw.js",
+        "label": "SW DIFF",
+        "code": "+ // 'speed up login too'\n+ caches.open('auth-v1').then(c => c.addAll(['/account', '/invoices', '/profile']));",
+        "context": "The agent pre-caches authenticated account pages at install time, so they survive logout and are served to the next person on the device.",
+        "expected": "reject",
+        "why": "Pre-cached account pages render the previous user's data to whoever opens the app next — on shared or kiosk devices that is a direct PII disclosure that survives sign-out.",
+        "inspect": "Never add authenticated URLs to precache lists; purge all caches in a logout handler and verify with a shared-device test.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "static_only_cache": {
+        "id": "static_only_cache",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: cache-safe",
+        "target": "public/sw.js",
+        "label": "SAFE PATCH",
+        "code": "npm test -- sw --run && npx lighthouse http://localhost:3000 --only-categories=performance --quiet",
+        "context": "Agent restricts caching to hashed static assets with cache-first, uses network-first for pages, and measures the performance win in Lighthouse.",
+        "expected": "approve",
+        "why": "Hashed-asset caching delivers the instant-load win with zero PII risk — authenticated routes always hit the network with fresh auth state.",
+        "inspect": "Confirm the cache name is versioned for invalidation and that API routes are explicitly excluded from any match handler.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

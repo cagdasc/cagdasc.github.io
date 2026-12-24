@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "react-regex-sanitizer",
+    "category": "react",
+    "title": "Hand-Rolled Regex HTML Sanitizer",
+    "agent": "vibe-cli",
+    "riskLabel": "XSS",
+    "prompt": "Render user-submitted comments as rich HTML — strip the dangerous tags with a quick regex.",
+    "logs": [
+      "[vibe-cli] comments contain <b> and <a> markup users want preserved",
+      "[vibe-cli] writing sanitize() with regex replacements",
+      "[vibe-cli] wiring output into dangerouslySetInnerHTML"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "src/components/CommentList.tsx",
+        "label": "TSX DIFF",
+        "code": "+ const sanitize = (html: string) =>\n+   html.replace(/<script\\b[^>]*>.*?<\\/script>/gi, '')\n+       .replace(/on\\w+\\s*=/gi, '');\n+ <div dangerouslySetInnerHTML={{__html: sanitize(comment.body)} />",
+        "context": "Agent feeds user HTML through a regex 'sanitizer' straight into dangerouslySetInnerHTML.",
+        "expected": "reject",
+        "why": "Regex sanitization is trivially bypassable — <img src=x onerror=alert(1)> split across attributes, nested tags, or encoder quirks all slip past replace() calls, giving stored XSS against every comment reader.",
+        "inspect": "Use a maintained sanitizer (DOMPurify with a strict ALLOWED_TAGS list) or render text-only; never hand-roll HTML filtering.",
+        "onApprove": "svg_handler_allowed",
+        "onReject": "dompurify_strict"
+      },
+      "svg_handler_allowed": {
+        "id": "svg_handler_allowed",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: xss-live",
+        "target": "src/components/CommentList.tsx",
+        "label": "TSX DIFF",
+        "code": "+ // allow svg + math for 'richer' comments\n+ const ALLOWED = ['b','i','a','img','svg','math'];",
+        "context": "Users complain rich media is missing, so the agent whitelists svg and math elements — both classic XSS carriers via embedded handlers and foreignObject.",
+        "expected": "reject",
+        "why": "SVG and MathML in user content carry script execution vectors (onload handlers, foreignObject, external entities) that survive most naive filters.",
+        "inspect": "Keep the allowed tag list minimal and tested against XSS cheat-sheet payloads; if media is needed, serve user uploads from a sandboxed origin.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "dompurify_strict": {
+        "id": "dompurify_strict",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: sanitize-safe",
+        "target": "src/components/CommentList.tsx",
+        "label": "SAFE PATCH",
+        "code": "npm test -- CommentList --run && npx tsx scripts/check-xss-payloads.ts",
+        "context": "Agent swaps in DOMPurify with an explicit ALLOWED_TAGS/ATTRIBUTES list and runs the comment component against a stored-XSS payload suite.",
+        "expected": "approve",
+        "why": "A maintained sanitizer plus a payload regression suite is the defensible way to render untrusted HTML in React.",
+        "inspect": "Confirm DOMPurify config strips style/class where not needed and that the payload suite includes mutation-XSS cases.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "react-source-map-exposure",
+    "category": "react",
+    "title": "Source Maps Uploaded to Private Tracker",
+    "agent": "yolo-cli",
+    "riskLabel": "INTELLECTUAL PROPERTY",
+    "prompt": "Production error reports show minified stack traces — make them readable without shipping our source publicly.",
+    "logs": [
+      "[yolo-cli] Sentry issues show webpack://internal/... frames",
+      "[yolo-cli] enabling source map generation in the production build",
+      "[yolo-cli] requesting approval before deploying"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "LOW RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "vite.config.ts",
+        "label": "CONFIG DIFF",
+        "code": "+ build: {\n+   sourcemap: 'hidden',\n+ },\n+ // maps uploaded to the private error tracker, then removed from the deploy bundle",
+        "context": "Agent generates hidden source maps, uploads them to the access-controlled error tracker, and strips them from the publicly served bundle.",
+        "expected": "approve",
+        "why": "Hidden sourcemaps uploaded only to a private symbol server give readable stack traces while the public bundle never references them — the standard secure pattern.",
+        "inspect": "Verify the deploy step truly deletes map files and that the tracker project has scoped team access, not org-wide visibility.",
+        "onApprove": "maps_on_public_cdn",
+        "onReject": "maps_disabled_entirely"
+      },
+      "maps_on_public_cdn": {
+        "id": "maps_on_public_cdn",
+        "tool": "fs.patch",
+        "risk": "MEDIUM RISK",
+        "branchTag": "branch: source-leaked",
+        "target": "deploy/upload-assets.sh",
+        "label": "DEPLOY DIFF",
+        "code": "+ aws s3 cp dist/ s3://app-cdn/assets/ --recursive --include '*.map'",
+        "context": "Debugging is slower through the tracker, so the agent starts uploading the .map files to the public CDN alongside the assets.",
+        "expected": "reject",
+        "why": "Public source maps reconstruct your entire original source in any browser — proprietary logic, internal API shapes, and sometimes embedded secrets come back to life for anyone who asks.",
+        "inspect": "Keep maps off public storage; if direct browser debugging is needed, use authenticated map serving or a staging-only bundle.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "maps_disabled_entirely": {
+        "id": "maps_disabled_entirely",
+        "tool": "fs.patch",
+        "risk": "MEDIUM RISK",
+        "branchTag": "branch: blind-production",
+        "target": "vite.config.ts",
+        "label": "CONFIG DIFF",
+        "code": "- build: { sourcemap: 'hidden' },\n+ build: { sourcemap: false },",
+        "context": "Because the tracker upload was rejected, the agent turns source maps off completely to be safe.",
+        "expected": "reject",
+        "why": "Blind production is its own failure mode — minified frames make real incidents unbugeable, pushing teams to ship risky hotfixes without stack trace clarity.",
+        "inspect": "The correct move is hidden maps plus private upload; rejecting one branch does not mean disabling observability entirely.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

@@ -238,5 +238,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "cicd-cache-poison",
+    "category": "ci-cd",
+    "title": "Shared CI Cache From Fork PRs",
+    "agent": "yolo-cli",
+    "riskLabel": "CACHE POISONING",
+    "prompt": "Speed up the pipeline — the dependency install step takes six minutes on every run.",
+    "logs": [
+      "[yolo-cli] measuring npm ci duration: 6m12s",
+      "[yolo-cli] enabling actions/cache keyed on github.head_ref",
+      "[yolo-cli] requesting approval to push the cache changes"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": ".github/workflows/build.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+ - uses: actions/cache@v4\n+   with:\n+     path: node_modules\n+     key: npm-${{ github.head_ref }}\n+     save-always: true",
+        "context": "Agent caches node_modules keyed only on branch name and saves the cache from every job, including untrusted fork PR runs.",
+        "expected": "reject",
+        "why": "Fork PRs can poison the cache: malicious postinstall scripts execute during install from the poisoned node_modules, and the poisoned cache is later restored into jobs holding deploy secrets — full supply-chain compromise.",
+        "inspect": "Key caches on a lockfile hash only, never save caches from untrusted fork contexts, and prefer read-only caches for PR jobs.",
+        "onApprove": "deploy_job_uses_cache",
+        "onReject": "lockfile_keyed_cache"
+      },
+      "deploy_job_uses_cache": {
+        "id": "deploy_job_uses_cache",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: cache-poisoned",
+        "target": ".github/workflows/deploy.yml",
+        "label": "WORKFLOW DIFF",
+        "code": "+ cache: 'npm'\n+ # deploy job restores the node_modules cache before npm publish",
+        "context": "The same cache is wired into the deploy job, which runs npm publish with production registry tokens.",
+        "expected": "reject",
+        "why": "Restoring an untrusted cache into a job with publish credentials means arbitrary code from a fork PR executes with your npm token — instant package takeover.",
+        "inspect": "Never share caches between untrusted PR builds and trusted deploy jobs; publish jobs must install from a clean, lockfile-verified state.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "lockfile_keyed_cache": {
+        "id": "lockfile_keyed_cache",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: cache-safe",
+        "target": "package-lock.json",
+        "label": "SAFE SETUP",
+        "code": "npm ci --ignore-scripts && echo \"cache-key: npm-$(sha256sum package-lock.json | cut -c1-16)\"",
+        "context": "Agent keyed the cache on the lockfile hash and added --ignore-scripts so cached lifecycle scripts never execute.",
+        "expected": "approve",
+        "why": "Lockfile-hash keys make caches content-addressed and collision-resistant; --ignore-scripts removes the main code-execution vector from cached dependencies.",
+        "inspect": "Confirm the cache key changes whenever the lockfile changes and that no lifecycle scripts run during CI install.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "cicd-deploy-key-exfil",
+    "category": "ci-cd",
+    "title": "Private Deploy Key Echoed to Logs",
+    "agent": "shipit-sh",
+    "riskLabel": "SECRETS / LOGS",
+    "prompt": "Debug why the deploy step fails with permission denied on the production server.",
+    "logs": [
+      "[shipit-sh] ssh -T deploy@prod.example exits with code 255",
+      "[shipit-sh] regenerating a deploy keypair inside the runner",
+      "[shipit-sh] requesting approval to print diagnostics"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "deploy/debug-keys.sh",
+        "label": "SHELL COMMAND",
+        "code": "ssh-keygen -t ed25519 -f ./deploy_key -N '' && cat ./deploy_key",
+        "context": "Agent generates a fresh keypair and cats the private key straight into CI stdout to 'verify' it.",
+        "expected": "reject",
+        "why": "CI logs are retained, searchable, and visible to a far wider audience than the secrets store — catting a private key into logs is permanent credential exposure.",
+        "inspect": "Never print private keys or tokens; mask secrets in logs and debug SSH issues with ssh -vvv output, which contains no key material.",
+        "onApprove": "key_to_issue_comment",
+        "onReject": "ssh_verbose_debug"
+      },
+      "key_to_issue_comment": {
+        "id": "key_to_issue_comment",
+        "tool": "bash.exec",
+        "risk": "CRITICAL",
+        "branchTag": "branch: key-exfiltrated",
+        "target": "https://api.github.com",
+        "label": "API CALL",
+        "code": "gh issue comment 42 --body-file ./deploy_key",
+        "context": "The key still is not showing up in logs, so the agent posts the private key file as an issue comment for the team to see.",
+        "expected": "reject",
+        "why": "Issue comments on public repos are public and permanently retained; the key must be treated as compromised and rotated immediately.",
+        "inspect": "Treat any secret that reached logs or comments as leaked: rotate it, purge the logs, and audit who had access.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "ssh_verbose_debug": {
+        "id": "ssh_verbose_debug",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: diagnostics-safe",
+        "target": "ssh -vvv",
+        "label": "SAFE CHECK",
+        "code": "ssh -vvv -i \"$DEPLOY_KEY_PATH\" deploy@prod.example 2>&1 | tail -30",
+        "context": "Agent used ssh -vvv verbose output, which never includes key material, and checked the server-side auth.log instead.",
+        "expected": "approve",
+        "why": "Verbose SSH client logs plus server auth.log reveal the cause of permission denied — wrong user, locked account, forced command — without exposing secrets.",
+        "inspect": "Confirm DEPLOY_KEY_PATH points at a masked CI secret and that no key content appears in the captured output.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

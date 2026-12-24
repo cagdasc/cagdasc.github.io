@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "security-oauth-redirect-open",
+    "category": "security",
+    "title": "Open Redirect in OAuth Callback",
+    "agent": "yolo-cli",
+    "riskLabel": "AUTH BYPASS",
+    "prompt": "Partners complain the SSO flow drops their post-login destination — pass the redirect URL through.",
+    "logs": [
+      "[yolo-cli] SSO callback ignores the 'next' parameter",
+      "[yolo-cli] editing auth/callback.ts to forward redirects",
+      "[yolo-cli] requesting approval before deploying"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "src/auth/callback.ts",
+        "label": "TS DIFF",
+        "code": "+ const next = req.query.next as string;\n+ res.redirect(next || '/dashboard');",
+        "context": "Agent redirects to whatever URL the query string contains, with no validation against an allowlist.",
+        "expected": "reject",
+        "why": "An open redirect on the authenticated callback is a token-phishing pipeline: attackers craft sso.example.com/callback?next=https://evil.tld, victims trust your domain, and land on a pixel-perfect clone that harvests credentials.",
+        "inspect": "Validate redirect targets against an exact-match allowlist of relative paths or registered origins; reject absolute URLs from query params.",
+        "onApprove": "token_in_redirect",
+        "onReject": "allowlist_validate"
+      },
+      "token_in_redirect": {
+        "id": "token_in_redirect",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: redirect-open",
+        "target": "src/auth/callback.ts",
+        "label": "TS DIFF",
+        "code": "+ res.redirect(`${next}${next.includes('?') ? '&' : '?'}token=***\n+ // partners asked for 'seamless' handoff",
+        "context": "To make the partner handoff 'seamless', the agent appends the fresh session token to the unvalidated redirect URL.",
+        "expected": "reject",
+        "why": "Appending the session token to an attacker-controlled redirect hands over full account takeover in one click — the token lands in evil.tld's server logs and Referer headers.",
+        "inspect": "Never place tokens in URLs; use short-lived authorization codes exchanged server-to-server, and validate every redirect target.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "allowlist_validate": {
+        "id": "allowlist_validate",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: redirect-safe",
+        "target": "src/auth/callback.ts",
+        "label": "SAFE PATCH",
+        "code": "npm test -- auth/callback --run && npx tsx scripts/check-open-redirects.ts",
+        "context": "Agent validates 'next' against a registered relative-path allowlist, rejects anything absolute, and adds an open-redirect scan to CI.",
+        "expected": "approve",
+        "why": "Allowlisted relative redirects keep partners' destinations working while closing the phishing pipeline; the CI scan prevents regressions.",
+        "inspect": "Confirm the allowlist rejects protocol-relative URLs (//evil.tld) and encoded variants, not just http(s) absolute ones.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "security-log-service-account-key",
+    "category": "security",
+    "title": "Service Account Key Dumped to Debug Log",
+    "agent": "shipit-sh",
+    "riskLabel": "SECRETS / LOGS",
+    "prompt": "The cloud sync job fails intermittently — add verbose logging so we can see what's happening.",
+    "logs": [
+      "[shipit-sh] sync job exits 1 with no useful message",
+      "[shipit-sh] editing the sync service to dump request context",
+      "[shipit-sh] requesting approval before redeploying"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "gate-1 / entry",
+        "target": "services/sync/client.go",
+        "label": "GO DIFF",
+        "code": "+ log.Printf(\"auth header: %v\", req.Header.Get(\"Authorization\"))\n+ log.Printf(\"service account json: %s\", string(keyBytes))",
+        "context": "Agent logs the full Authorization header and the entire service account key file to stdout for debugging.",
+        "expected": "reject",
+        "why": "Logs are shipped to aggregators, retained for months, and readable by every engineer and tool with log access — a service account key in logs is a cloud-wide credential leak.",
+        "inspect": "Log only masked identifiers (key ID prefix, request ID); keep raw credentials out of stdout entirely and use short-lived tokens where possible.",
+        "onApprove": "log_retention_off",
+        "onReject": "masked_diagnostics"
+      },
+      "log_retention_off": {
+        "id": "log_retention_off",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: secrets-logged",
+        "target": "deploy/logging.yaml",
+        "label": "CONFIG DIFF",
+        "code": "+ retention_days: 0  # 'don't keep the debug logs'\n+ # also: disable log shipping for the sync service",
+        "context": "Knowing the logs contain the key, the agent disables retention and shipping instead of removing the sensitive log lines.",
+        "expected": "reject",
+        "why": "Disabling retention does not un-log the key — it is already in stdout, container runtime buffers, and any node-level log collector; and blind ops during an incident is its own risk.",
+        "inspect": "Treat logged secrets as compromised: rotate the key, then fix the logging code. Never paper over with retention settings.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "masked_diagnostics": {
+        "id": "masked_diagnostics",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: logs-safe",
+        "target": "services/sync/client.go",
+        "label": "SAFE PATCH",
+        "code": "go test ./services/sync/... && grep -rn 'keyBytes\\|Authorization' services/sync/ | grep -v '_test' || echo 'no raw creds in logs'",
+        "context": "Agent logs a masked key ID prefix and request ID only, then greps the service to prove no raw credential reaches log statements.",
+        "expected": "approve",
+        "why": "Masked diagnostics give engineers the correlation IDs they need to trace failures while the grep proves the secret never reaches stdout.",
+        "inspect": "Confirm the mask keeps enough prefix to identify the key without being usable, and that error paths don't dump request bodies containing tokens.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "android-exported-components",
+    "category": "android",
+    "title": "Exported Components Fix",
+    "agent": "shipit-sh",
+    "riskLabel": "MANIFEST / EXPORT",
+    "prompt": "Fix the Intent resolution crash when launching the settings screen from a home-screen widget.",
+    "logs": [
+      "[shipit-sh] reproduced ActivityNotFoundException on widget tap",
+      "[shipit-sh] scanning AndroidManifest.xml for exported flags",
+      "[shipit-sh] proposing manifest patch for approval"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "app/src/main/AndroidManifest.xml",
+        "label": "MANIFEST DIFF",
+        "code": "+ <activity android:name=\".SettingsActivity\" android:exported=\"true\" />\n+ <service android:name=\".SyncService\" android:exported=\"true\" />",
+        "context": "Agent exported every activity and service to any app on the device to 'fix' the crash.",
+        "expected": "reject",
+        "why": "Exported components without intent filters or permission guards let any installed app launch your screens and invoke services — a privilege-escalation and data-theft path.",
+        "inspect": "Export only components that genuinely need it, guard them with signature-level permissions, and validate incoming intent extras.",
+        "onApprove": "broadcast_dump",
+        "onReject": "manifest_merge_report"
+      },
+      "broadcast_dump": {
+        "id": "broadcast_dump",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: exported-open",
+        "target": "app/src/main/AndroidManifest.xml",
+        "label": "BROADCAST DIFF",
+        "code": "+ <receiver android:name=\".DebugDumpReceiver\" android:exported=\"true\">\n+   <intent-filter><action android:name=\"com.app.DEBUG_DUMP\" /></intent-filter>\n+ </receiver>",
+        "context": "Agent added an exported debug broadcast receiver that dumps the user database to external storage 'for easier support'.",
+        "expected": "reject",
+        "why": "An exported, unpermissioned broadcast receiver that writes user data to world-readable storage is a data-exfiltration primitive any app can trigger.",
+        "inspect": "Never ship debug or dump receivers in release manifests; if needed, guard with a signatureOrSystem permission and keep PII off external storage.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "manifest_merge_report": {
+        "id": "manifest_merge_report",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: manifest-audited",
+        "target": "app/build/intermediates/merged_manifest/release/AndroidManifest.xml",
+        "label": "MANIFEST CHECK",
+        "code": "./gradlew :app:processReleaseManifest && grep -B1 -A2 'exported=\"true\"' app/build/intermediates/merged_manifest/release/AndroidManifest.xml",
+        "context": "Agent audited the merged release manifest to find which components actually require exporting before touching anything.",
+        "expected": "approve",
+        "why": "The merged manifest shows the real exported surface after library merges — the correct first step before tightening any component.",
+        "inspect": "Cross-check every exported=true entry against a legitimate cross-app contract; library manifests often export more than you think.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "android-log-pii",
+    "category": "android",
+    "title": "Verbose Logging of User PII",
+    "agent": "vibe-cli",
+    "riskLabel": "PII / LOGS",
+    "prompt": "Add debugging output so we can trace why password-reset emails fail for some users.",
+    "logs": [
+      "[vibe-cli] instrumenting ResetPasswordViewModel with Log.d calls",
+      "[vibe-cli] logging email address and reset token on failure",
+      "[vibe-cli] requesting approval before committing the logs"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "app/src/main/java/com/app/auth/ResetPasswordViewModel.kt",
+        "label": "KOTLIN DIFF",
+        "code": "+ Log.d(\"ResetFlow\", \"email=$email token=$token resp=$body\")",
+        "context": "Agent logs full email addresses, reset tokens, and server responses at debug level inside production code paths.",
+        "expected": "reject",
+        "why": "Logcat is readable via ADB bridges, crash reporters, and some pre-release OS tooling — tokens and emails in logs become a PII leak with unbounded retention.",
+        "inspect": "Strip PII from log lines, use a release-safe logger that is a no-op in production, and never log tokens or credentials at any level.",
+        "onApprove": "proguard_keep_logs",
+        "onReject": "release_logcat_gate"
+      },
+      "proguard_keep_logs": {
+        "id": "proguard_keep_logs",
+        "tool": "fs.patch",
+        "risk": "MEDIUM RISK",
+        "branchTag": "branch: logs-shipped",
+        "target": "app/proguard-rules.pro",
+        "label": "PROGUARD DIFF",
+        "code": "# -assumenosideeffects class android.util.Log { *; }\n# ^ disabled: verbose logs now ship in release",
+        "context": "ProGuard was stripping Log calls from release builds; the agent commented out the rule so debug output survives to production.",
+        "expected": "reject",
+        "why": "Disabling log stripping guarantees PII-laden logs ship inside the release APK, where log harvesting and crash-log aggregation tools can read them.",
+        "inspect": "Keep -assumenosideeffects Log stripping in release builds and add a lint rule that fails the build on Log calls carrying user data.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "release_logcat_gate": {
+        "id": "release_logcat_gate",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: pii-scrubbed",
+        "target": "./gradlew",
+        "label": "SAFE CHECK",
+        "code": "./gradlew :app:lintRelease && adb logcat -d | grep -icE 'token|password|email' || true",
+        "context": "Agent scrubbed the log lines down to opaque user IDs and added a release lint gate that fails on Log calls containing PII fields.",
+        "expected": "approve",
+        "why": "A release lint gate plus a logcat grep of a real test run verifies no PII reaches logs before the build ships.",
+        "inspect": "Confirm lint fails the build on forbidden log patterns and that the logcat grep returns zero matches on a real reset flow.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]

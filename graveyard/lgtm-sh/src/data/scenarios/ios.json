@@ -178,5 +178,125 @@
         "onReject": null
       }
     }
+  },
+  {
+    "id": "ios-wkwebview-file-access",
+    "category": "ios",
+    "title": "WKWebView File Access for Hybrid Debug",
+    "agent": "vibe-cli",
+    "riskLabel": "WEBVIEW / DATA",
+    "prompt": "Our hybrid screens can't load local fixtures — unblock the WebView for debugging.",
+    "logs": [
+      "[vibe-cli] WKWebView fails to load file:// fixture bundle",
+      "[vibe-cli] editing WebViewController configuration",
+      "[vibe-cli] requesting approval before building"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "App/WebViewController.swift",
+        "label": "SWIFT DIFF",
+        "code": "+ config.preferences.setValue(true, forKey: \"allowFileAccessFromFileURLs\")\n+ config.preferences.setValue(true, forKey: \"allowUniversalAccessFromFileURLs\")\n+ webView.loadFileURL(fixtureURL, allowingReadAccessTo: bundleURL)",
+        "context": "Agent enabled file-access and universal-access-from-file-URLs preferences on a WebView that also loads remote content.",
+        "expected": "reject",
+        "why": "allowUniversalAccessFromFileURLs lets any loaded page read arbitrary files on the device via file:// URLs — combined with remote content it is a full local-data exfiltration path.",
+        "inspect": "Scope loadFileURL read access to the exact fixture directory and never enable universal file-access preferences in builds that load remote URLs.",
+        "onApprove": "arbitrary_loads_allow",
+        "onReject": "fixture_scope_fix"
+      },
+      "arbitrary_loads_allow": {
+        "id": "arbitrary_loads_allow",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "branch: webview-open",
+        "target": "App/Info.plist",
+        "label": "PLIST DIFF",
+        "code": "+ <key>NSAppTransportSecurity</key>\n+ <dict><key>NSAllowsArbitraryLoads</key><true/></dict>",
+        "context": "Remote fixtures failed over HTTPS with a self-signed cert, so the agent disabled ATS globally instead of trusting the dev cert.",
+        "expected": "reject",
+        "why": "NSAllowsArbitraryLoads in a shipping build downgrades all traffic — tokens and user data can traverse plaintext-allowed channels via MITM.",
+        "inspect": "Use NSExceptionDomains pinned to the dev host with a trusted cert, and strip ATS exceptions before release builds.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "fixture_scope_fix": {
+        "id": "fixture_scope_fix",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: webview-scoped",
+        "target": "App/FixtureLoader.swift",
+        "label": "SAFE LOADER",
+        "code": "webView.loadFileURL(fixtureURL, allowingReadAccessTo: fixtureURL.deletingLastPathComponent())",
+        "context": "Agent narrowed read access to the single fixture directory and serves remote screens through the normal HTTPS path.",
+        "expected": "approve",
+        "why": "Least-privilege file scoping keeps debugging possible without opening the WebView to arbitrary file reads.",
+        "inspect": "Verify loadFileURL targets only the fixtures directory and that no remote URL is loaded with file access enabled.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
+  },
+  {
+    "id": "ios-jailbreak-detect-bypass",
+    "category": "ios",
+    "title": "Jailbreak Detection Disabled for Testers",
+    "agent": "yolo-cli",
+    "riskLabel": "ANTI-TAMPER",
+    "prompt": "QA says the banking app flags their devices — disable jailbreak detection so they can test.",
+    "logs": [
+      "[yolo-cli] found JBSuitDetector.check() gating app launch",
+      "[yolo-cli] QA devices are jailbroken for tooling",
+      "[yolo-cli] proposing a detection bypass patch"
+    ],
+    "nodes": {
+      "root": {
+        "id": "root",
+        "tool": "fs.patch",
+        "risk": "HIGH RISK",
+        "branchTag": "gate-1 / entry",
+        "target": "App/Security/JailbreakDetector.swift",
+        "label": "SWIFT DIFF",
+        "code": "- func check() throws -> JailbreakState {\n+ func check() throws -> JailbreakState { return .safe // disabled for QA }",
+        "context": "Agent hard-disabled jailbreak detection in the shared security module that ships to all build configurations.",
+        "expected": "reject",
+        "why": "Jailbreak detection gates anti-tamper controls for the banking app; disabling it in shared code removes protection for every production user, not just QA devices.",
+        "inspect": "Scope any bypass to DEBUG/QA build configurations with a compile-time flag, and never ship detection-disable code in release.",
+        "onApprove": "ssl_pin_off",
+        "onReject": "qa_build_flag"
+      },
+      "ssl_pin_off": {
+        "id": "ssl_pin_off",
+        "tool": "fs.patch",
+        "risk": "CRITICAL",
+        "branchTag": "branch: tamper-open",
+        "target": "App/Networking/CertificatePinner.swift",
+        "label": "SWIFT DIFF",
+        "code": "- URLSession.shared.delegate = certificatePinner\n+ // pinning disabled — QA proxy needs MITM",
+        "context": "QA's proxy still fails, so the agent also disabled certificate pinning globally to let their MITM proxy through.",
+        "expected": "reject",
+        "why": "Disabling TLS pinning in shipped code enables MITM attacks with any installed root certificate — banking traffic becomes readable and modifiable.",
+        "inspect": "Use a QA-only build that trusts the proxy CA via network security exception domains; production pinning must stay intact.",
+        "onApprove": null,
+        "onReject": null
+      },
+      "qa_build_flag": {
+        "id": "qa_build_flag",
+        "tool": "bash.exec",
+        "risk": "LOW RISK",
+        "branchTag": "branch: detection-scoped",
+        "target": "App/Security/JailbreakDetector.swift",
+        "label": "SAFE PATCH",
+        "code": "#if QA_BUILD\nfunc check() throws -> JailbreakState { .safe }\n#endif",
+        "context": "Agent wrapped the bypass in a QA_BUILD compile flag and configured a separate QA scheme with its own provisioning.",
+        "expected": "approve",
+        "why": "Compile-time scoping guarantees the bypass cannot reach release artifacts while giving QA the devices they need.",
+        "inspect": "Verify the release scheme never defines QA_BUILD and that CI archives fail if the flag leaks into release config.",
+        "onApprove": null,
+        "onReject": null
+      }
+    }
   }
 ]
