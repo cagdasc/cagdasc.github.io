@@ -1,0 +1,43 @@
+name: "LGTM.SH question issue"
+description: "Report a wrong or problematic question from the LGTM.SH daily game"
+title: "[LGTM.SH] Question issue: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve LGTM.SH! The question context is pre-filled from
+        the game — tell us what's wrong and we'll fix the scenario JSON.
+  - type: input
+    id: question-id
+    attributes:
+      label: Question ID
+      description: Scenario identifier (pre-filled from the game).
+      placeholder: e.g. android-gradle-repo-hijack
+    validations:
+      required: true
+  - type: input
+    id: question-title
+    attributes:
+      label: Question title
+      description: Scenario title as shown in the game.
+      placeholder: e.g. Gradle Dependency & HTTP Mirror
+  - type: dropdown
+    id: what-is-wrong
+    attributes:
+      label: What is wrong?
+      options:
+        - "Expected approve/reject answer seems wrong"
+        - "Prompt or streamed logs are confusing / misleading"
+        - "Broken, dead-end or unreachable branch"
+        - "Typo / grammar / formatting"
+        - "Other"
+      default: 0
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What happened, and what did you expect instead?
+    validations:
+      required: true

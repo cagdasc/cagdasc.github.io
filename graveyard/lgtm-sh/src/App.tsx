@@ -37,6 +37,7 @@ import {
   getDailySeed,
   type DailyModeQueue,
 } from './utils/engine';
+import {buildQuestionIssueUrl} from './utils/feedback';
 import {fetchUtcTime} from './utils/timeApi';
 import {terminalSound} from './utils/sound';
 import {
@@ -603,6 +604,18 @@ export default function App() {
               branchLabel={branchLabel}
               nextButtonLabel={nextButtonLabel}
               remainingMs={remainingMs}
+              reportIssueUrl={
+                activeScenario && activeNode
+                  ? buildQuestionIssueUrl({
+                      scenario: activeScenario,
+                      node: activeNode,
+                      modeLabel: mode === 'daily' ? (activeDailyMode?.label ?? null) : null,
+                      seed,
+                      queueIndex,
+                      queueLength: queue.length,
+                    })
+                  : ''
+              }
               onApprove={() => handleDecision('approve')}
               onReject={() => handleDecision('reject')}
               onNext={handleAdvanceDebrief}

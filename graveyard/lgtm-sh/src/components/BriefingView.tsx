@@ -246,13 +246,9 @@ export function BriefingView({
             <span className="flex items-center gap-1.5">
               <kbd className="keycap">Space</kbd> Next step
             </span>
-            <span className="sm:ml-auto font-mono text-term-warn">
-              Under 2.5s = 🟩 Fast bonus
-            </span>
           </div>
-          <div className="flex sm:hidden items-center justify-between gap-2 font-mono text-[11px]">
+          <div className="flex sm:hidden items-center gap-2 font-mono text-[11px]">
             <span>Tap Approve or Reject fast</span>
-            <span className="text-term-warn">&lt;2.5s = 🟩 bonus</span>
           </div>
         </div>
       </section>

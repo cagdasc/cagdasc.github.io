@@ -1,4 +1,4 @@
-import {AlertTriangle, ArrowRight, Eye, ShieldAlert, ShieldCheck} from 'lucide-react';
+import {AlertTriangle, ArrowRight, Eye, Flag, ShieldAlert, ShieldCheck} from 'lucide-react';
 import {useEffect, useRef} from 'react';
 import {getCategoryMeta} from '../data/registry';
 import {
@@ -29,6 +29,8 @@ interface TerminalViewProps {
   branchLabel: string;
   nextButtonLabel: string;
   remainingMs: number;
+  /** GitHub new-issue URL (form template pre-filled) for reporting this question. */
+  reportIssueUrl: string;
   onApprove: () => void;
   onReject: () => void;
   onNext: () => void;
@@ -64,6 +66,7 @@ export function TerminalView({
   branchLabel,
   nextButtonLabel,
   remainingMs,
+  reportIssueUrl,
   onApprove,
   onReject,
   onNext,
@@ -149,6 +152,18 @@ export function TerminalView({
               ))}
             </div>
           )}
+
+          <a
+            href={reportIssueUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Something wrong with this question? Open a pre-filled GitHub issue"
+            aria-label="Report an issue with this question on GitHub"
+            className="btn-tactile min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-lg bg-term-elevated hover:bg-term-warn-soft text-term-muted hover:text-term-warn border border-term-border text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1.5"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Report issue</span>
+          </a>
 
           <button
             type="button"
