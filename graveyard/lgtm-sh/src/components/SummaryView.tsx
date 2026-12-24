@@ -5,6 +5,7 @@ import type {Archetype, DecisionRecord, GameMode} from '../types/game';
 interface SummaryViewProps {
   mode: GameMode;
   seed: string;
+  dailyModeLabel?: string;
   archetype: Archetype;
   score: number;
   accuracy: number;
@@ -19,6 +20,7 @@ interface SummaryViewProps {
 export function SummaryView({
   mode,
   seed,
+  dailyModeLabel,
   archetype,
   score,
   accuracy,
@@ -34,7 +36,9 @@ export function SummaryView({
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-term-border pb-4 sm:pb-5">
         <div className="space-y-1.5">
           <div className="font-mono text-xs text-term-accent-text font-semibold">
-            {mode === 'daily' ? `Daily Run · ${seed}` : 'Freeplay Run Summary'}
+            {mode === 'daily'
+              ? `Daily Run${dailyModeLabel ? ` · ${dailyModeLabel}` : ''} · ${seed}`
+              : 'Freeplay Run Summary'}
           </div>
           <h2 className="text-xl sm:text-3xl font-bold text-term-heading tracking-tight term-glow">
             {archetype.title}

@@ -11,6 +11,7 @@ import {getThemeMeta, type TerminalFontId, type ThemeId} from './config/themes';
 import {
   CATEGORIES,
   DAILY_CONFIG,
+  DAILY_MODES,
   getCategoryMeta,
   SCENARIO_LOAD_ERRORS,
   SCENARIOS,
@@ -26,14 +27,15 @@ import {
   type UserPreferences,
 } from './types/game';
 import {
+  buildDailyModeQueues,
   buildMixedQueue,
   copyTextSafely,
   evaluateDecision,
   formatShareText,
   getArchetype,
   getBranchDestinationLabel,
-  getDailyQueue,
   getDailySeed,
+  type DailyModeQueue,
 } from './utils/engine';
 import {fetchUtcTime} from './utils/timeApi';
 import {terminalSound} from './utils/sound';
@@ -62,11 +64,6 @@ export default function App() {
     };
   }, []);
   
-  const dailyQueue = useMemo(
-    () => seed ? getDailyQueue(seed, SCENARIOS, DAILY_CONFIG.defaultCount, DAILY_CONFIG.schedule) : [],
-    [seed],
-  );
-
   const [freeplayEnabled, setFreeplayEnabled] = useState<boolean>(APP_CONFIG.features.freeplay);
   const [mode, setMode] = useState<GameMode>('daily');
   const [phase, setPhase] = useState<GamePhase>('briefing');
@@ -74,6 +71,27 @@ export default function App() {
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [debugOpen, setDebugOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Daily mode: first entry of modes.json unless the user picked one previously
+  const activeDailyMode =
+    DAILY_MODES.find((m) => m.id === prefs.dailyModeId) ?? DAILY_MODES[0] ?? null;
+
+  // All daily mode queues for today (hand-curated sets; mixed modes exclude category-mode picks)
+  const dailyQueuesByMode = useMemo(
+    () =>
+      seed
+        ? buildDailyModeQueues(seed, SCENARIOS, DAILY_MODES, DAILY_CONFIG.schedules)
+        : ({} as Record<string, DailyModeQueue>),
+    [seed],
+  );
+
+  const activeDailyQueue: DailyModeQueue =
+    (activeDailyMode ? dailyQueuesByMode[activeDailyMode.id] : undefined) ?? {
+      scenarios: [],
+      sourceDateKey: null,
+      isCarryForward: false,
+    };
+  const dailyQueue = activeDailyQueue.scenarios;
 
   // Active run state
   const [queue, setQueue] = useState<Scenario[]>([]);
@@ -359,6 +377,16 @@ export default function App() {
     [freeplayEnabled, returnToBriefing],
   );
 
+  const handleSelectDailyMode = useCallback(
+    (modeId: string) => {
+      setPrefs((prev) => (prev.dailyModeId === modeId ? prev : {...prev, dailyModeId: modeId}));
+      if (phaseRef.current !== 'briefing') {
+        returnToBriefing();
+      }
+    },
+    [returnToBriefing],
+  );
+
   const handleToggleFreeplayFlag = useCallback(() => {
     setFreeplayEnabled((prev) => {
       const next = !prev;
@@ -478,9 +506,10 @@ export default function App() {
       accuracy,
       avgSec,
       categoryLabel,
+      dailyModeLabel: mode === 'daily' ? activeDailyMode?.label : undefined,
     });
     return {accuracy, avgSec, fastCount, archetype, shareText};
-  }, [mode, queue, records, score, seed]);
+  }, [mode, queue, records, score, seed, activeDailyMode]);
 
   const handleCopyShare = useCallback(async () => {
     if (!seed) return; // Guard: seed not yet loaded
@@ -532,9 +561,14 @@ export default function App() {
                 categories={CATEGORIES}
                 allScenarios={SCENARIOS}
                 dailyQueue={dailyQueue}
+                dailySetSourceDateKey={activeDailyQueue.sourceDateKey}
+                dailySetIsCarryForward={activeDailyQueue.isCarryForward}
+                dailyModes={DAILY_MODES}
+                activeDailyModeId={activeDailyMode?.id ?? ''}
                 selectedCategories={selectedCategories}
                 loadErrors={SCENARIO_LOAD_ERRORS}
                 onSwitchMode={handleSwitchMode}
+                onSelectDailyMode={handleSelectDailyMode}
                 onToggleCategory={handleToggleCategory}
                 onClearCategories={() => setSelectedCategories([])}
                 onStartDaily={() => startRun(dailyQueue)}
@@ -570,6 +604,7 @@ export default function App() {
           <SummaryView
             mode={mode}
             seed={seed}
+            dailyModeLabel={mode === 'daily' ? activeDailyMode?.label : undefined}
             archetype={summaryData.archetype}
             score={score}
             accuracy={summaryData.accuracy}

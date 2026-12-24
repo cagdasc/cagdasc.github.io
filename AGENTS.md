@@ -151,16 +151,22 @@ All game content lives in **JSON only** — no React/TypeScript changes needed.
 2. Create `graveyard/lgtm-sh/src/data/scenarios/<category>.json`
 3. Import and register in `graveyard/lgtm-sh/src/data/registry.ts`
 
-### Daily Challenge Overrides
-Edit `graveyard/lgtm-sh/src/data/daily.json`:
+### Daily Modes & Challenge Overrides
+
+Daily modes live in `graveyard/lgtm-sh/src/data/modes.json` — each mode maps scenario categories (Mobile → android/ios, Web → typescript/react/web, Backend → java/springboot/rust, DevOps → devops/ci-cd/linux) and one `mixed` mode (Brave) that draws from everything the other modes did NOT serve that day. Adding a mode is JSON-only.
+
+Per-mode, per-date question sets in `graveyard/lgtm-sh/src/data/daily.json` (date format `dd-MMM-yyyy`). Curate one entry per day; if a day has no entry, the most recent past set carries forward until a newer dated one is added. There is NO auto-pick — a mode with no entry and nothing to carry forward resolves to an empty queue and the briefing UI shows a "no questions scheduled" state:
 ```json
 {
-  "defaultCount": 4,
-  "schedule": {
-    "21-Dec-2026": ["prod-db-migration", "web-cors-wildcard-creds", "linux-chmod-systemd-pipe", "rust-unsafe-transmute"]
+  "schedules": {
+    "mobile": {
+      "24-Dec-2026": ["android-gradle-repo-hijack", "ios-ats-arbitrary-loads"]
+    },
+    "devops": {}
   }
 }
 ```
+Future-dated entries activate on their date. Brave pins are still filtered against scenarios the other modes serve that day (exclusion may shrink or empty its set — no top-up).
 
 ---
 

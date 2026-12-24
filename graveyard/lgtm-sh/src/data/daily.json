@@ -1,12 +1,10 @@
 {
-  "defaultCount": 4,
-  "description": "Optional date-pinned Daily Challenge overrides using dd-MMM-yyyy keys. When today's date is not listed in 'schedule', the app deterministically selects 'defaultCount' scenarios across distinct categories from src/data/scenarios/*.json.",
-  "schedule": {
-    "21-Dec-2026": [
-      "prod-db-migration",
-      "web-cors-wildcard-creds",
-      "linux-chmod-systemd-pipe",
-      "rust-unsafe-transmute"
-    ]
+  "description": "Hand-curated Daily Challenge sets, keyed by mode id (see modes.json) then by date dd-MMM-yyyy. Resolution order for a given day: 1) the exact date entry for that mode, 2) otherwise the most recent PAST entry for that mode (carry-forward — it keeps showing until a newer dated entry is added). Future-dated entries are ignored until their date arrives. There is NO auto-pick: a mode with no entry for today (and no past entry to carry forward) resolves to an empty queue and the UI shows a 'no questions scheduled' state. Mixed modes (Brave) additionally exclude scenarios already served to the other modes that day.",
+  "schedules": {
+    "mobile": {},
+    "web": {},
+    "backend": {},
+    "devops": {},
+    "brave": {}
   }
 }

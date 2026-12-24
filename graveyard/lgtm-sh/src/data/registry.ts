@@ -1,5 +1,6 @@
 import categoriesJson from './categories.json';
 import dailyJson from './daily.json';
+import modesJson from './modes.json';
 import androidJson from './scenarios/android.json';
 import cicdJson from './scenarios/cicd.json';
 import devopsJson from './scenarios/devops.json';
@@ -15,6 +16,7 @@ import webJson from './scenarios/web.json';
 import type {
   ApprovalNode,
   CategoryMeta,
+  DailyModeMeta,
   ExpectedDecision,
   RiskLevel,
   Scenario,
@@ -174,45 +176,127 @@ export const SCENARIOS: Scenario[] = loaded.scenarios;
 export const SCENARIO_LOAD_ERRORS: ScenarioLoadError[] = loaded.errors;
 
 export interface DailyConfig {
-  defaultCount: number;
-  schedule: Record<string, string[]>;
+  /** modeId -> dd-MMM-yyyy -> hand-curated scenario ids for that day */
+  schedules: Record<string, Record<string, string[]>>;
 }
+
+function loadDailyModes(validCategoryIds: Set<string>): DailyModeMeta[] {
+  if (!Array.isArray(modesJson)) {
+    SCENARIO_LOAD_ERRORS.push({
+      source: 'modes.json',
+      message: 'JSON root must be an array of daily modes',
+    });
+    return [];
+  }
+
+  const modes: DailyModeMeta[] = [];
+  const seenModeIds = new Set<string>();
+
+  ;(modesJson as unknown[]).forEach((raw, index) => {
+    const source = `modes.json[${index}]`;
+    if (!isObject(raw)) {
+      SCENARIO_LOAD_ERRORS.push({source, message: 'mode entry must be an object'});
+      return;
+    }
+    const entry = raw;
+    for (const field of ['id', 'label', 'description']) {
+      if (typeof entry[field] !== 'string' || !entry[field].trim()) {
+        SCENARIO_LOAD_ERRORS.push({
+          source,
+          message: `missing non-empty string field "${field}"`,
+        });
+        return;
+      }
+    }
+    const id = entry.id as string;
+    if (seenModeIds.has(id)) {
+      SCENARIO_LOAD_ERRORS.push({source, message: `duplicate mode id "${id}"`});
+      return;
+    }
+    seenModeIds.add(id);
+
+    const mixed = entry.mixed === true;
+    const categories = Array.isArray(entry.categories)
+      ? (entry.categories as unknown[]).filter((c): c is string => typeof c === 'string')
+      : [];
+    if (!mixed) {
+      if (categories.length === 0) {
+        SCENARIO_LOAD_ERRORS.push({
+          source,
+          message: `mode "${id}" needs at least one category (or set "mixed": true)`,
+        });
+        return;
+      }
+      const unknown = categories.filter((c) => !validCategoryIds.has(c));
+      if (unknown.length > 0) {
+        SCENARIO_LOAD_ERRORS.push({
+          source,
+          message: `mode "${id}" references unknown categories: ${unknown.join(', ')}`,
+        });
+        return;
+      }
+    }
+
+    modes.push({id, label: entry.label as string, description: entry.description as string, categories, mixed});
+  });
+
+  return modes;
+}
+
+export const DAILY_MODES: DailyModeMeta[] = loadDailyModes(new Set(CATEGORIES.map((c) => c.id)));
 
 const rawDaily = dailyJson as Partial<DailyConfig>;
 const scenarioIdSet = new Set(SCENARIOS.map((s) => s.id));
-const validatedSchedule: Record<string, string[]> = {};
+const dailyModeIdSet = new Set(DAILY_MODES.map((m) => m.id));
+const validatedSchedules: Record<string, Record<string, string[]>> = {};
 
-if (rawDaily.schedule && typeof rawDaily.schedule === 'object') {
-  for (const [dateKey, ids] of Object.entries(rawDaily.schedule)) {
-    if (!Array.isArray(ids)) {
+if (rawDaily.schedules && typeof rawDaily.schedules === 'object') {
+  for (const [modeId, byDate] of Object.entries(rawDaily.schedules)) {
+    if (!dailyModeIdSet.has(modeId)) {
       SCENARIO_LOAD_ERRORS.push({
-        source: `daily.json[${dateKey}]`,
-        message: 'schedule entry must be an array of scenario ids',
+        source: `daily.json schedules[${modeId}]`,
+        message: 'unknown daily mode id (see modes.json)',
       });
       continue;
     }
-    const validIds = ids.filter((id): id is string => {
-      if (typeof id !== 'string' || !scenarioIdSet.has(id)) {
+    if (!isObject(byDate)) {
+      SCENARIO_LOAD_ERRORS.push({
+        source: `daily.json schedules[${modeId}]`,
+        message: 'mode schedule must be an object keyed by dd-MMM-yyyy',
+      });
+      continue;
+    }
+    const validatedDates: Record<string, string[]> = {};
+    for (const [dateKey, ids] of Object.entries(byDate)) {
+      if (!Array.isArray(ids)) {
         SCENARIO_LOAD_ERRORS.push({
-          source: `daily.json[${dateKey}]`,
-          message: `unknown scenario id "${String(id)}"`,
+          source: `daily.json schedules[${modeId}][${dateKey}]`,
+          message: 'schedule entry must be an array of scenario ids',
         });
-        return false;
+        continue;
       }
-      return true;
-    });
-    if (validIds.length > 0) {
-      validatedSchedule[dateKey] = validIds;
+      const validIds = ids.filter((id): id is string => {
+        if (typeof id !== 'string' || !scenarioIdSet.has(id)) {
+          SCENARIO_LOAD_ERRORS.push({
+            source: `daily.json schedules[${modeId}][${dateKey}]`,
+            message: `unknown scenario id "${String(id)}"`,
+          });
+          return false;
+        }
+        return true;
+      });
+      if (validIds.length > 0) {
+        validatedDates[dateKey] = validIds;
+      }
+    }
+    if (Object.keys(validatedDates).length > 0) {
+      validatedSchedules[modeId] = validatedDates;
     }
   }
 }
 
 export const DAILY_CONFIG: DailyConfig = {
-  defaultCount:
-    typeof rawDaily.defaultCount === 'number' && rawDaily.defaultCount > 0
-      ? Math.floor(rawDaily.defaultCount)
-      : 4,
-  schedule: validatedSchedule,
+  schedules: validatedSchedules,
 };
 
 export function getCategoryMeta(categoryId: string): CategoryMeta | undefined {

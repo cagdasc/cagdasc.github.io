@@ -1,9 +1,9 @@
 import {
-  DAILY_QUEUE_SIZE,
   FAST_THRESHOLD_MS,
   FREEPLAY_MIX_SIZE,
   REACTION_WINDOW_MS,
   type Archetype,
+  type DailyModeMeta,
   type DecisionRecord,
   type ExpectedDecision,
   type GameMode,
@@ -63,61 +63,127 @@ function seededShuffle<T>(items: T[], rand: () => number): T[] {
 }
 
 /**
- * Picks today's Daily Challenge queue.
- * Uses pinned scenario IDs from src/data/daily.json when the dd-MMM-yyyy date is listed,
- * otherwise deterministically selects `count` scenarios across distinct categories.
+ * Parses a dd-MMM-yyyy schedule key into a comparable number
+ * (year * 10000 + month * 100 + day). Returns null for malformed keys.
  */
-export function getDailyQueue(
+export function parseDateKey(key: string): number | null {
+  const match = /^(\d{2})-([A-Za-z]{3})-(\d{4})$/.exec(key.trim());
+  if (!match) return null;
+  const monthIndex = MONTH_ABBR.findIndex((m) => m.toLowerCase() === match[2].toLowerCase());
+  if (monthIndex < 0) return null;
+  const day = Number(match[1]);
+  const year = Number(match[3]);
+  if (day < 1 || day > 31) return null;
+  return year * 10000 + (monthIndex + 1) * 100 + day;
+}
+
+/**
+ * Resolves which hand-curated scenario-id set to serve for a given date:
+ * 1. the exact dd-MMM-yyyy entry in the mode's schedule,
+ * 2. otherwise the most recent past entry (carry-forward — "show the old one").
+ * Future-dated entries are ignored until their date arrives.
+ * Returns null when the mode has no entry at all — there is NO auto-pick;
+ * callers must handle the empty case (UI shows a "no questions" state).
+ */
+export interface ResolvedDailySet {
+  ids: string[];
+  /** The dd-MMM-yyyy key this set was defined under. */
+  sourceDateKey: string;
+  /** True when the exact date had no entry and an older set carries forward. */
+  isCarryForward: boolean;
+}
+
+export function resolveScheduledSet(
+  schedule: Record<string, string[]>,
+  seed: string,
+): ResolvedDailySet | null {
+  const exact = schedule[seed];
+  if (Array.isArray(exact) && exact.length > 0) {
+    return {ids: exact, sourceDateKey: seed, isCarryForward: false};
+  }
+
+  const target = parseDateKey(seed);
+  if (target === null) return null;
+
+  let bestKey: string | null = null;
+  let bestValue = -1;
+  for (const key of Object.keys(schedule)) {
+    const value = parseDateKey(key);
+    if (value === null || value >= target) continue;
+    const ids = schedule[key];
+    if (!Array.isArray(ids) || ids.length === 0) continue;
+    if (value > bestValue) {
+      bestValue = value;
+      bestKey = key;
+    }
+  }
+  if (!bestKey) return null;
+  return {ids: schedule[bestKey], sourceDateKey: bestKey, isCarryForward: true};
+}
+
+/** A mode's resolved queue for today, plus which dated set produced it. */
+export interface DailyModeQueue {
+  scenarios: Scenario[];
+  /** dd-MMM-yyyy key of the source set, or null when nothing is scheduled. */
+  sourceDateKey: string | null;
+  /** True when the source set is carried forward from an older date. */
+  isCarryForward: boolean;
+}
+
+/**
+ * Builds today's Daily Challenge queue for every mode in modes.json.
+ *
+ * Sets come exclusively from src/data/daily.json schedules (exact date, else
+ * carry-forward of the most recent past set). There is no auto-pick: a mode
+ * with no applicable entry resolves to an empty queue and the UI must show
+ * its "no questions scheduled" state.
+ *
+ * Category modes resolve against their own categories. Mixed modes (Brave)
+ * additionally exclude scenarios already served to the other modes that day.
+ */
+export function buildDailyModeQueues(
   seed: string,
   scenarios: Scenario[],
-  count = DAILY_QUEUE_SIZE,
-  schedule: Record<string, string[]> = {},
-): Scenario[] {
-  if (scenarios.length === 0) return [];
+  modes: DailyModeMeta[],
+  schedules: Record<string, Record<string, string[]>> = {},
+): Record<string, DailyModeQueue> {
+  const queues: Record<string, DailyModeQueue> = {};
+  const servedIds = new Set<string>();
 
-  const pinnedIds = schedule[seed];
-  if (Array.isArray(pinnedIds) && pinnedIds.length > 0) {
-    const byId = new Map(scenarios.map((s) => [s.id, s]));
-    const pinned = pinnedIds.map((id) => byId.get(id)).filter((s): s is Scenario => Boolean(s));
-    if (pinned.length > 0) {
-      return pinned;
+  const resolve = (
+    mode: DailyModeMeta,
+    pool: Scenario[],
+    excludeIds?: Set<string>,
+  ): DailyModeQueue => {
+    const resolved = resolveScheduledSet(schedules[mode.id] ?? {}, seed);
+    if (!resolved) {
+      return {scenarios: [], sourceDateKey: null, isCarryForward: false};
     }
+    const byId = new Map(pool.map((s) => [s.id, s]));
+    const picked = resolved.ids
+      .map((id) => byId.get(id))
+      .filter((s): s is Scenario => Boolean(s) && !(excludeIds?.has(s!.id) ?? false));
+    return {
+      scenarios: picked,
+      sourceDateKey: resolved.sourceDateKey,
+      isCarryForward: resolved.isCarryForward,
+    };
+  };
+
+  for (const mode of modes.filter((m) => !m.mixed)) {
+    const pool = scenarios.filter((s) => mode.categories.includes(s.category));
+    const queue = resolve(mode, pool);
+    queues[mode.id] = queue;
+    queue.scenarios.forEach((s) => servedIds.add(s.id));
   }
 
-  const rand = mulberry32(hashString(`lgtm-daily:${seed}`));
-  const byCategory = new Map<string, Scenario[]>();
-
-  for (const sc of scenarios) {
-    const bucket = byCategory.get(sc.category) ?? [];
-    bucket.push(sc);
-    byCategory.set(sc.category, bucket);
+  for (const mode of modes.filter((m) => m.mixed)) {
+    const queue = resolve(mode, scenarios, servedIds);
+    queues[mode.id] = queue;
+    queue.scenarios.forEach((s) => servedIds.add(s.id));
   }
 
-  const categoryKeys = seededShuffle(Array.from(byCategory.keys()), rand);
-  const picked: Scenario[] = [];
-  const usedIds = new Set<string>();
-
-  for (const catKey of categoryKeys) {
-    if (picked.length >= count) break;
-    const bucket = seededShuffle(byCategory.get(catKey) ?? [], rand);
-    if (bucket.length > 0) {
-      picked.push(bucket[0]);
-      usedIds.add(bucket[0].id);
-    }
-  }
-
-  if (picked.length < count) {
-    const leftovers = seededShuffle(
-      scenarios.filter((s) => !usedIds.has(s.id)),
-      rand,
-    );
-    for (const sc of leftovers) {
-      if (picked.length >= count) break;
-      picked.push(sc);
-    }
-  }
-
-  return picked;
+  return queues;
 }
 
 /**
@@ -210,12 +276,15 @@ export function formatShareText(params: {
   accuracy: number;
   avgSec: number;
   categoryLabel?: string;
+  dailyModeLabel?: string;
 }): string {
-  const {mode, seed, archetype, records, score, accuracy, avgSec, categoryLabel} = params;
+  const {mode, seed, archetype, records, score, accuracy, avgSec, categoryLabel, dailyModeLabel} =
+    params;
   const grid = records.map((r) => r.emoji).join('');
+  const modeTag = mode === 'daily' && dailyModeLabel ? ` · ${dailyModeLabel}` : '';
   const header =
     mode === 'daily'
-      ? `LGTM.SH ${seed} — ${archetype.title}`
+      ? `LGTM.SH ${seed}${modeTag} — ${archetype.title}`
       : `LGTM.SH FREEPLAY${categoryLabel ? ` (${categoryLabel})` : ''} — ${archetype.title}`;
   return `${header}\n${grid} | ${score} pts | ${Math.round(accuracy * 100)}% | avg ${avgSec.toFixed(2)}s`;
 }

@@ -33,6 +33,16 @@ export interface CategoryMeta {
   description: string;
 }
 
+export interface DailyModeMeta {
+  id: string;
+  label: string;
+  description: string;
+  /** Category ids this mode draws from. Ignored when `mixed` is true. */
+  categories: string[];
+  /** Mixed modes (e.g. Brave) draw from every scenario not served to other modes that day. */
+  mixed: boolean;
+}
+
 export interface ApprovalNode {
   id: string;
   tool: string;
@@ -92,9 +102,10 @@ export interface UserPreferences {
   themeId: string;
   fontId: string;
   themeFollowsSystem: boolean;
+  /** Selected daily mode id; empty string means "first mode in modes.json". */
+  dailyModeId: string;
 }
 
 export const REACTION_WINDOW_MS = 12000;
 export const FAST_THRESHOLD_MS = 2500;
-export const DAILY_QUEUE_SIZE = 4;
 export const FREEPLAY_MIX_SIZE = 4;

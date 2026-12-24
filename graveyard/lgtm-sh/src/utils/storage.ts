@@ -20,6 +20,7 @@ export function getDefaultPrefs(): UserPreferences {
     themeId: getSystemThemeId(),
     fontId: APP_CONFIG.defaults.fontId,
     themeFollowsSystem: true,
+    dailyModeId: '',
   };
 }
 
@@ -45,6 +46,7 @@ export function loadPreferences(): UserPreferences {
           : defaults.themeId,
       fontId: validFont && parsed.fontId ? parsed.fontId : defaults.fontId,
       themeFollowsSystem: followsSystem,
+      dailyModeId: typeof parsed.dailyModeId === 'string' ? parsed.dailyModeId : '',
     };
   } catch {
     return defaults;

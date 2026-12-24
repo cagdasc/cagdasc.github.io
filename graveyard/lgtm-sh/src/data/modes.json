@@ -1,0 +1,33 @@
+[
+  {
+    "id": "mobile",
+    "label": "Mobile",
+    "description": "Android & iOS gates — Gradle, signing, manifests, ATS, Keychain",
+    "categories": ["android", "ios"]
+  },
+  {
+    "id": "web",
+    "label": "Web",
+    "description": "TypeScript, React & browser security gates",
+    "categories": ["typescript", "react", "web"]
+  },
+  {
+    "id": "backend",
+    "label": "Backend",
+    "description": "Java, Spring Boot & Rust service gates",
+    "categories": ["java", "springboot", "rust"]
+  },
+  {
+    "id": "devops",
+    "label": "DevOps",
+    "description": "DB, CI/CD & Linux ops gates",
+    "categories": ["devops", "ci-cd", "linux"]
+  },
+  {
+    "id": "brave",
+    "label": "Brave",
+    "description": "Mixed across every stack — never repeats another mode's daily set",
+    "categories": [],
+    "mixed": true
+  }
+]

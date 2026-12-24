@@ -4,6 +4,7 @@ import {
   FREEPLAY_MIX_SIZE,
   REACTION_WINDOW_MS,
   type CategoryMeta,
+  type DailyModeMeta,
   type GameMode,
   type Scenario,
   type ScenarioLoadError,
@@ -16,9 +17,16 @@ interface BriefingViewProps {
   categories: CategoryMeta[];
   allScenarios: Scenario[];
   dailyQueue: Scenario[];
+  /** dd-MMM-yyyy key of the curated set being served, or null when nothing is scheduled. */
+  dailySetSourceDateKey: string | null;
+  /** True when the served set comes from an older date (carry-forward). */
+  dailySetIsCarryForward: boolean;
+  dailyModes: DailyModeMeta[];
+  activeDailyModeId: string;
   selectedCategories: string[];
   loadErrors: ScenarioLoadError[];
   onSwitchMode: (mode: GameMode) => void;
+  onSelectDailyMode: (modeId: string) => void;
   onToggleCategory: (categoryId: string) => void;
   onClearCategories: () => void;
   onStartDaily: () => void;
@@ -49,9 +57,14 @@ export function BriefingView({
   categories,
   allScenarios,
   dailyQueue,
+  dailySetSourceDateKey,
+  dailySetIsCarryForward,
+  dailyModes,
+  activeDailyModeId,
   selectedCategories,
   loadErrors,
   onSwitchMode,
+  onSelectDailyMode,
   onToggleCategory,
   onClearCategories,
   onStartDaily,
@@ -59,6 +72,9 @@ export function BriefingView({
   onStartSingleScenario,
 }: BriefingViewProps) {
   const isDaily = !freeplayEnabled || mode === 'daily';
+  const activeDailyMode = dailyModes.find((m) => m.id === activeDailyModeId);
+  const activeDailyModeDescription = activeDailyMode?.description;
+  const dailyHasQuestions = isDaily && dailyQueue.length > 0;
 
   const todayTopicHints = Array.from(
     new Set(dailyQueue.map((sc) => formatTopicHint(sc.riskLabel))),
@@ -104,11 +120,76 @@ export function BriefingView({
               <span className="text-term-info tabular-nums">{seed}</span>
               <span aria-hidden="true">·</span>
               <span>
-                {isDaily
-                  ? `${dailyQueue.length} scenarios`
-                  : `${allScenarios.length} scenarios across ${categories.length} categories`}
+                {!isDaily
+                  ? `${allScenarios.length} scenarios across ${categories.length} categories`
+                  : dailyHasQuestions
+                    ? `${dailyQueue.length} scenario${dailyQueue.length === 1 ? '' : 's'}`
+                    : 'No questions scheduled'}
               </span>
+              {isDaily && dailyHasQuestions && dailySetSourceDateKey && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span
+                    className={dailySetIsCarryForward ? 'text-term-warn' : 'text-term-muted'}
+                    title={
+                      dailySetIsCarryForward
+                        ? `No set for ${seed} — serving the ${dailySetSourceDateKey} set (carry-forward)`
+                        : `Set curated for ${dailySetSourceDateKey}`
+                    }
+                  >
+                    {dailySetIsCarryForward
+                      ? `set from ${dailySetSourceDateKey} ↩`
+                      : `set of ${dailySetSourceDateKey}`}
+                  </span>
+                </>
+              )}
             </div>
+
+            {/* Daily mode selector (Mobile / Web / Backend / DevOps / Brave) */}
+            {isDaily && dailyModes.length > 0 && (
+              <div className="space-y-1.5 pt-0.5">
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Daily mode">
+                  {dailyModes.map((dailyMode) => {
+                    const active = dailyMode.id === activeDailyModeId;
+                    return (
+                      <button
+                        key={dailyMode.id}
+                        type="button"
+                        onClick={() => onSelectDailyMode(dailyMode.id)}
+                        aria-pressed={active}
+                        className={`btn-tactile px-3 py-1.5 rounded-md border text-xs font-mono font-semibold whitespace-nowrap transition-colors ${
+                          active
+                            ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
+                            : 'bg-term-well border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong'
+                        }`}
+                      >
+                        {dailyMode.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {activeDailyModeDescription && (
+                  <p className="font-mono text-[11px] text-term-muted/80 leading-relaxed">
+                    {activeDailyModeDescription}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Empty state: no curated set for this mode/date (and nothing to carry forward) */}
+            {isDaily && !dailyHasQuestions && (
+              <div className="rounded-lg bg-term-warn-soft border border-term-warn-border p-3.5 space-y-1.5">
+                <div className="flex items-center gap-2 text-term-warn font-mono text-xs font-bold">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    No questions scheduled for {activeDailyMode?.label ?? 'this mode'} on {seed}
+                  </span>
+                </div>
+                <p className="text-xs text-term-muted leading-relaxed">
+                  Daily sets are hand-curated. There are no questions scheduled for this mode/date until an entry is added.
+                </p>
+              </div>
+            )}
 
             <h1 className="text-xl sm:text-3xl font-bold text-term-heading tracking-tight text-balance term-glow">
               Stop blindly smashing <span className="text-term-accent-text font-mono">ENTER</span> on

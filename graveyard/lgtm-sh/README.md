@@ -6,7 +6,7 @@ Autonomous coding agents (`yolo-cli`, `vibe-cli`, `shipit-sh`) stream terminal o
 
 ## Features
 
-- **Daily Challenge (`dd-MMM-yyyy`)**: Shows subtle non-spoiler topic hints (e.g., `CORS / Auth`, `Privilege Esc`, `Memory Safety`) and launches straight into the run. Optionally pin exact scenarios per date in `src/data/daily.json`, or let it deterministically pick across distinct categories.
+- **Daily Challenge (`dd-MMM-yyyy`)**: Five daily modes — **Mobile**, **Web**, **Backend**, **DevOps**, and **Brave** (mixed). Each mode serves its own hand-curated daily set from `src/data/daily.json`; Brave draws from every stack but never repeats a scenario another mode already served that day. Shows subtle non-spoiler topic hints and launches straight into the run. If a mode has no set for today, the most recent past set carries forward; if there is nothing at all, the briefing shows a "no questions scheduled" state.
 - **Feature-Flagged Freeplay**: Filter and mix scenarios across 12 engineering categories (**Android**, **iOS**, **TypeScript**, **React**, **Rust**, **Web Dev**, **Security**, **Linux**, **DB & DevOps**, **Java**, **Spring Boot**, and **CI/CD**). Hidden by default in production builds.
 - **31 Handcrafted 2-Gate Scenarios**: All scenarios live in bundled JSON files validated at startup.
 - **Clear After-Action Debrief**: Shows your decision vs. expected action, a compact reminder of the command, and distinct **Why it matters** and **What to inspect** callouts.
@@ -33,9 +33,16 @@ Autonomous coding agents (`yolo-cli`, `vibe-cli`, `shipit-sh`) stream terminal o
 
 All game content lives under `src/data/`:
 
-- **Daily schedule overrides**: `src/data/daily.json`
-  - Add a date key formatted as `dd-MMM-yyyy` (e.g. `"21-Dec-2026"`) mapped to an array of scenario IDs to pin that day's exact Daily Challenge.
-  - Any date not listed in `schedule` automatically picks `defaultCount` (4) scenarios deterministically across distinct categories.
+- **Daily modes**: `src/data/modes.json`
+  - Each mode maps a set of scenario `categories` (e.g. Mobile → `android`, `ios`).
+  - A mode with `"mixed": true` (Brave) draws from every scenario *not* served to the other modes that day — so it can contain Mobile questions, but never the same ones Mobile got.
+  - Add a mode by appending an entry (`id`, `label`, `description`, `categories`, optional `mixed`). No code changes needed.
+- **Daily question sets**: `src/data/daily.json`
+  - `schedules` is keyed by mode id, then by date `dd-MMM-yyyy` (e.g. `"24-Dec-2026"`), mapped to the array of scenario IDs for that day. Add one entry per day per mode with the questions you want served.
+  - Resolution order for any day: 1) exact date entry → 2) the most recent **past** entry for that mode (carry-forward: an old set keeps showing until you add a newer dated one).
+  - There is **no auto-pick**: a mode with no entry for today and no past entry to carry forward resolves to an empty queue, and the briefing shows a "no questions scheduled" panel instead of a runnable set.
+  - Future-dated entries are ignored until their date arrives.
+  - Brave (mixed) always excludes scenarios already served to the other modes that day, even when curated; if that exclusion empties its set, Brave shows the same empty state.
 - **Categories**: `src/data/categories.json`
 - **Category scenario packs**: `src/data/scenarios/*.json` (see `src/data/scenarios/README.md` for the full schema)
 
