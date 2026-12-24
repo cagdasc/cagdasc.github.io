@@ -37,6 +37,11 @@ import {
   getDailySeed,
   type DailyModeQueue,
 } from './utils/engine';
+import {
+  initGA,
+  trackEvent,
+  trackPageView,
+} from '../../../src/utils/analytics';
 import {buildQuestionIssueUrl} from './utils/feedback';
 import {fetchUtcTime} from './utils/timeApi';
 import {terminalSound} from './utils/sound';
@@ -48,6 +53,12 @@ import {
 } from './utils/storage';
 
 export default function App() {
+  // GA4: initialize and record the single home page view once per load
+  useEffect(() => {
+    initGA();
+    trackPageView('/graveyard/lgtm-sh/');
+  }, []);
+
   // Fetch UTC time from API on mount, fallback to client clock
   const [seed, setSeed] = useState<string | null>(null);
   
@@ -524,8 +535,25 @@ export default function App() {
   const handleCopyShare = useCallback(async () => {
     if (!seed) return; // Guard: seed not yet loaded
     const ok = await copyTextSafely(summaryData.shareText);
+    trackEvent('copy_result', {
+      game_mode: mode,
+      daily_mode: mode === 'daily' ? (activeDailyMode?.id ?? '') : '',
+      success: ok,
+    });
     showToast(ok ? 'Share result copied to clipboard' : 'Could not copy automatically');
-  }, [showToast, summaryData.shareText, seed]);
+  }, [showToast, summaryData.shareText, seed, mode, activeDailyMode]);
+
+  // GA4: fire once when a run reaches the summary (result) screen
+  useEffect(() => {
+    if (phase !== 'summary') return;
+    trackEvent('run_completed', {
+      game_mode: mode,
+      daily_mode: mode === 'daily' ? (activeDailyMode?.id ?? '') : '',
+      score,
+      questions_answered: records.length,
+      correct_count: records.filter((r) => r.correct).length,
+    });
+  }, [phase, mode, activeDailyMode, score, records]);
 
   const activeScenario = queue[queueIndex];
   const activeNode = activeScenario?.nodes[currentNodeKey];
@@ -582,7 +610,13 @@ export default function App() {
                 onSelectDailyMode={handleSelectDailyMode}
                 onToggleCategory={handleToggleCategory}
                 onClearCategories={() => setSelectedCategories([])}
-                onStartDaily={() => startRun(dailyQueue)}
+                onStartDaily={() => {
+                  trackEvent('daily_run_start', {
+                    mode: activeDailyMode?.id ?? '',
+                    question_count: dailyQueue.length,
+                  });
+                  startRun(dailyQueue);
+                }}
                 onStartMix={handleStartMix}
                 onStartSingleScenario={(sc) => startRun([sc])}
               />
