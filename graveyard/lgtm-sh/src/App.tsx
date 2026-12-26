@@ -18,6 +18,7 @@ import {
 } from './data/registry';
 import {
   FREEPLAY_MIX_SIZE,
+  FREEPLAY_CATEGORY_LIMIT,
   REACTION_WINDOW_MS,
   type DecisionRecord,
   type GameMode,
@@ -460,10 +461,17 @@ export default function App() {
   }, [showToast]);
 
   const handleToggleCategory = useCallback((categoryId: string) => {
-    setSelectedCategories((prev) =>
-      prev.includes(categoryId) ? prev.filter((id) => id !== categoryId) : [...prev, categoryId],
-    );
-  }, []);
+    setSelectedCategories((prev) => {
+      if (prev.includes(categoryId)) {
+        return prev.filter((id) => id !== categoryId);
+      }
+      if (prev.length >= FREEPLAY_CATEGORY_LIMIT) {
+        showToast(`Select up to ${FREEPLAY_CATEGORY_LIMIT} categories`);
+        return prev;
+      }
+      return [...prev, categoryId];
+    });
+  }, [showToast]);
 
   const handleStartMix = useCallback(() => {
     const mix = buildMixedQueue(SCENARIOS, selectedCategories, FREEPLAY_MIX_SIZE);

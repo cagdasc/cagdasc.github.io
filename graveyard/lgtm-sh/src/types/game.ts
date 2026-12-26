@@ -109,3 +109,4 @@ export interface UserPreferences {
 export const REACTION_WINDOW_MS = 12000;
 export const FAST_THRESHOLD_MS = 2500;
 export const FREEPLAY_MIX_SIZE = 4;
+export const FREEPLAY_CATEGORY_LIMIT = 4;

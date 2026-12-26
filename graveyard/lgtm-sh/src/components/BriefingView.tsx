@@ -2,6 +2,7 @@ import {AlertTriangle, ArrowRight, Check, Gamepad2, Globe, Play, Server, Shuffle
 import {getCategoryMeta} from '../data/registry';
 import {
   FREEPLAY_MIX_SIZE,
+  FREEPLAY_CATEGORY_LIMIT,
   REACTION_WINDOW_MS,
   type CategoryMeta,
   type DailyModeMeta,
@@ -227,7 +228,7 @@ export function BriefingView({
               {isDaily ? <Play className="w-4 h-4 fill-current" /> : <Shuffle className="w-4 h-4" />}
               <span>
                 {isDaily
-                  ? 'Start Daily Run'
+                  ? `Start ${activeDailyMode?.label ?? 'Daily'} Daily Run`
                   : `Run ${Math.min(FREEPLAY_MIX_SIZE, filteredScenarios.length)}-Scenario Mix`}
               </span>
             </button>
@@ -402,11 +403,13 @@ export function BriefingView({
         <>
           <section className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-term-heading">Filter &amp; Mix Categories</h2>
+              <h2 className="text-sm font-semibold text-term-heading">
+                Filter &amp; Mix Categories <span className="text-term-muted">(up to {FREEPLAY_CATEGORY_LIMIT})</span>
+              </h2>
               <p className="text-xs font-mono text-term-muted tabular-nums">
                 {selectedCategories.length === 0
                   ? `All · ${filteredScenarios.length} scenarios`
-                  : `${selectedCategories.length} selected · ${filteredScenarios.length} matching`}
+                  : `${selectedCategories.length}/${FREEPLAY_CATEGORY_LIMIT} selected · ${filteredScenarios.length} matching`}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -429,10 +432,11 @@ export function BriefingView({
                     key={cat.id}
                     type="button"
                     onClick={() => onToggleCategory(cat.id)}
+                    disabled={!active && selectedCategories.length >= FREEPLAY_CATEGORY_LIMIT}
                     className={`btn-tactile min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
                       active
-                        ? 'bg-term-info-soft border-term-info-border text-term-info'
-                        : 'bg-term-panel border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong'
+                        ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
+                        : 'bg-term-panel border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-term-muted disabled:hover:border-term-border'
                     }`}
                     aria-pressed={active}
                     title={cat.description}
