@@ -45,6 +45,7 @@ import {
 } from '../../../src/utils/analytics';
 import {buildQuestionIssueUrl} from './utils/feedback';
 import {fetchUtcTime} from './utils/timeApi';
+import {AnalyticsConsentBanner} from '../../../src/components/AnalyticsConsent';
 import {terminalSound} from './utils/sound';
 import {
   getDefaultPrefs,
@@ -703,6 +704,7 @@ export default function App() {
           <Toast message={toastMsg} />
         </>
       )}
+      <AnalyticsConsentBanner />
     </div>
   );
 }

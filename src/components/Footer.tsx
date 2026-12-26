@@ -1,4 +1,5 @@
 import React from 'react';
+import { PrivacySettingsButton } from './AnalyticsConsent';
 
 export const Footer: React.FC = () => {
   return (
@@ -12,6 +13,7 @@ export const Footer: React.FC = () => {
     >
       <div className="max-w-4xl mx-auto px-4">
         <p>© {new Date().getFullYear()} Cagdas Caglak. All rights reserved.</p>
+        <PrivacySettingsButton />
       </div>
     </footer>
   );

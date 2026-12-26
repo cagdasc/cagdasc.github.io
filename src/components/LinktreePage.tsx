@@ -24,6 +24,7 @@ import {
 import { generateFancyQrSvg } from '../utils/fancyQr';
 import { linksProfileData, SocialLinkItem } from '../data/linksData';
 import { useTheme } from '../context/ThemeContext';
+import { PrivacySettingsButton } from './AnalyticsConsent';
 
 interface LinktreePageProps {
   onNavigateHome?: () => void;
@@ -468,6 +469,7 @@ export const LinktreePage: React.FC<LinktreePageProps> = ({ onNavigateHome, onNa
         <p className="text-[11px] mt-1 opacity-70">
           Personal Links & Hub · London, UK
         </p>
+        <PrivacySettingsButton />
       </footer>
 
       {/* Fancy QR Code Modal */}

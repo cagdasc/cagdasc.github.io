@@ -6,6 +6,7 @@ import { ArticleReader } from './components/ArticleReader';
 import { GraveyardSection } from './components/GraveyardSection';
 import { GitHubWorkflowModal } from './components/GitHubWorkflowModal';
 import { Footer } from './components/Footer';
+import { AnalyticsConsentBanner } from './components/AnalyticsConsent';
 import { PrintCVView } from './components/PrintCVView';
 import { LinktreePage } from './components/LinktreePage';
 import { blogPostsData } from './data/posts';
@@ -375,6 +376,7 @@ function AppContent() {
           <PrintCVView />
         </>
       )}
+      <AnalyticsConsentBanner />
     </div>
   );
 }

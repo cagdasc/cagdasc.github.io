@@ -1,5 +1,6 @@
 import {ExternalLink, Globe} from 'lucide-react';
 import {APP_CONFIG} from '../config/appConfig';
+import {PrivacySettingsButton} from '../../../../src/components/AnalyticsConsent';
 
 export function Footer() {
   const {name, websiteUrl, websiteLabel} = APP_CONFIG.author;
@@ -14,6 +15,8 @@ export function Footer() {
             who review agent tool calls before hitting enter.
           </p>
         </div>
+
+        <PrivacySettingsButton />
 
         <a
           href={websiteUrl}

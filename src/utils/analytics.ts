@@ -1,5 +1,4 @@
-// Google Analytics 4 (gtag.js) Integration with Zero-Cookie Mode
-// Privacy-first: no _ga cookies stored, fully compliant with GDPR/ePrivacy without cookie banners.
+import { getAnalyticsConsent } from './analyticsConsent';
 
 declare global {
   interface Window {
@@ -12,19 +11,16 @@ const DEFAULT_MEASUREMENT_ID = 'G-VCQFW0JKFX';
 
 export const getMeasurementId = (): string => {
   return (
-    import.meta.env.VITE_GA_MEASUREMENT_ID ||
+    import.meta.env?.VITE_GA_MEASUREMENT_ID ||
     DEFAULT_MEASUREMENT_ID
   );
 };
 
 let isInitialized = false;
+let latestPageView: { path: string; title?: string } | null = null;
 
-/**
- * Initializes Google Analytics 4 in Privacy-First / Zero-Cookie Mode
- * (client_storage: 'none' ensures no cookies are set on the user's browser)
- */
 export const initGA = (): void => {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || getAnalyticsConsent() !== 'granted') return;
 
   const measurementId = getMeasurementId();
   if (!measurementId) return;
@@ -41,11 +37,9 @@ export const initGA = (): void => {
 
   window.gtag('js', new Date());
 
-  // Configure GA4 in zero-cookie, anonymized mode
   window.gtag('config', measurementId, {
     send_page_view: false, // Manually sent on route/tab change
-    client_storage: 'none', // Disables cookies completely (_ga cookies avoided)
-    anonymize_ip: true, // Anonymize visitor IP address
+    page_location: window.location.origin + window.location.pathname,
     allow_google_signals: false, // Disables advertising cross-device signals
     allow_ad_personalization_signals: false,
     restricted_data_processing: true,
@@ -61,11 +55,23 @@ export const initGA = (): void => {
   isInitialized = true;
 };
 
+export const activateAnalytics = (): void => {
+  if (getAnalyticsConsent() !== 'granted') return;
+  initGA();
+  if (latestPageView) trackPageView(latestPageView.path, latestPageView.title);
+};
+
+export const stopAnalytics = (): void => {
+  if (typeof window === 'undefined' || !isInitialized) return;
+  (window as unknown as Record<string, unknown>)[`ga-disable-${getMeasurementId()}`] = true;
+  window.location.reload();
+};
+
 /**
  * Base custom event tracker
  */
 export const trackEvent = (eventName: string, params: Record<string, any> = {}): void => {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || getAnalyticsConsent() !== 'granted') return;
 
   const measurementId = getMeasurementId();
   if (!measurementId) return;
@@ -87,6 +93,8 @@ export const trackEvent = (eventName: string, params: Record<string, any> = {}):
  */
 export const trackPageView = (path: string, title?: string): void => {
   if (typeof window === 'undefined') return;
+  latestPageView = { path, title };
+  if (getAnalyticsConsent() !== 'granted') return;
 
   const measurementId = getMeasurementId();
   if (!measurementId) return;
@@ -98,7 +106,7 @@ export const trackPageView = (path: string, title?: string): void => {
   if (window.gtag) {
     window.gtag('event', 'page_view', {
       page_path: path || window.location.pathname + window.location.hash,
-      page_location: window.location.href,
+      page_location: window.location.origin + window.location.pathname,
       page_title: title || document.title,
       send_to: measurementId,
     });
