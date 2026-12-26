@@ -1,16 +1,12 @@
 import {Moon, SlidersHorizontal, Sun, Volume2, VolumeX} from 'lucide-react';
 import {getThemeMeta, type ThemeId} from '../config/themes';
-import type {GameMode} from '../types/game';
 
 interface HeaderProps {
-  mode: GameMode;
-  freeplayEnabled: boolean;
   showDebugButton: boolean;
   themeId: ThemeId;
   crtEnabled: boolean;
   soundEnabled: boolean;
   onGoHome: () => void;
-  onSelectMode: (mode: GameMode) => void;
   onOpenDebug: () => void;
   onToggleTheme: () => void;
   onToggleCrt: () => void;
@@ -18,14 +14,11 @@ interface HeaderProps {
 }
 
 export function Header({
-  mode,
-  freeplayEnabled,
   showDebugButton,
   themeId,
   crtEnabled,
   soundEnabled,
   onGoHome,
-  onSelectMode,
   onOpenDebug,
   onToggleTheme,
   onToggleCrt,
@@ -44,33 +37,6 @@ export function Header({
         >
           LGTM.SH
         </button>
-
-        {freeplayEnabled && (
-          <nav className="flex items-center gap-3.5 sm:gap-6 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => onSelectMode('daily')}
-              className={`whitespace-nowrap shrink-0 transition-colors py-1.5 border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-term-accent rounded-sm ${
-                mode === 'daily'
-                  ? 'text-term-accent-text border-term-accent'
-                  : 'text-term-muted border-transparent hover:text-term-heading'
-              }`}
-            >
-              Daily
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectMode('freeplay')}
-              className={`whitespace-nowrap shrink-0 transition-colors py-1.5 border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-term-accent rounded-sm ${
-                mode === 'freeplay'
-                  ? 'text-term-accent-text border-term-accent'
-                  : 'text-term-muted border-transparent hover:text-term-heading'
-              }`}
-            >
-              Freeplay
-            </button>
-          </nav>
-        )}
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button

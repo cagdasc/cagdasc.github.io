@@ -584,14 +584,11 @@ export default function App() {
       ) : (
         <>
           <Header
-            mode={freeplayEnabled ? mode : 'daily'}
-            freeplayEnabled={freeplayEnabled}
             showDebugButton={APP_CONFIG.features.debugMenu}
             themeId={prefs.themeId as ThemeId}
             crtEnabled={prefs.crtEnabled}
             soundEnabled={prefs.soundEnabled}
             onGoHome={returnToBriefing}
-            onSelectMode={handleSwitchMode}
             onOpenDebug={() => setDebugOpen(true)}
             onToggleTheme={handleTogglePrimaryTheme}
             onToggleCrt={() => setPrefs((p) => ({...p, crtEnabled: !p.crtEnabled}))}

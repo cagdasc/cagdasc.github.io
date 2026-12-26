@@ -122,7 +122,7 @@ export function BriefingView({
 
       {/* Hero Briefing Panel */}
       <section className="rounded-xl bg-term-panel border border-term-border p-4 sm:p-7">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 sm:gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-5 sm:gap-6">
           <div className="space-y-2.5 max-w-2xl">
             <div className="font-mono text-xs text-term-muted flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-term-accent-text font-semibold">
@@ -197,7 +197,7 @@ export function BriefingView({
                 <button
                   type="button"
                   onClick={() => onSwitchMode('daily')}
-                  className={`flex-1 sm:flex-none px-3.5 py-2.5 sm:py-2 rounded-md whitespace-nowrap transition-colors ${
+                  className={`flex-1 sm:flex-none min-h-[44px] px-3.5 py-2.5 sm:py-2 rounded-md whitespace-nowrap transition-colors ${
                     isDaily
                       ? 'bg-term-accent-soft text-term-accent-text border border-term-accent-border'
                       : 'text-term-muted hover:text-term-heading border border-transparent'
@@ -208,7 +208,7 @@ export function BriefingView({
                 <button
                   type="button"
                   onClick={() => onSwitchMode('freeplay')}
-                  className={`flex-1 sm:flex-none px-3.5 py-2.5 sm:py-2 rounded-md whitespace-nowrap transition-colors ${
+                  className={`flex-1 sm:flex-none min-h-[44px] px-3.5 py-2.5 sm:py-2 rounded-md whitespace-nowrap transition-colors ${
                     !isDaily
                       ? 'bg-term-accent-soft text-term-accent-text border border-term-accent-border'
                       : 'text-term-muted hover:text-term-heading border border-transparent'
@@ -223,7 +223,7 @@ export function BriefingView({
               type="button"
               onClick={isDaily ? onStartDaily : onStartMix}
               disabled={isDaily ? dailyQueue.length === 0 : filteredScenarios.length === 0}
-              className="btn-tactile w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-lg bg-term-accent hover:bg-term-accent-hover disabled:opacity-50 disabled:cursor-not-allowed text-term-accent-contrast font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap"
+              className="btn-tactile w-full sm:w-64 min-h-[48px] px-6 py-3 rounded-lg bg-term-accent hover:bg-term-accent-hover disabled:opacity-50 disabled:cursor-not-allowed text-term-accent-contrast font-bold text-sm flex items-center justify-center gap-2 whitespace-nowrap"
             >
               {isDaily ? <Play className="w-4 h-4 fill-current" /> : <Shuffle className="w-4 h-4" />}
               <span>
@@ -416,7 +416,7 @@ export function BriefingView({
               <button
                 type="button"
                 onClick={onClearCategories}
-                className={`btn-tactile min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`btn-tactile min-h-[44px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
                   selectedCategories.length === 0
                     ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
                     : 'bg-term-panel border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong'
@@ -433,7 +433,7 @@ export function BriefingView({
                     type="button"
                     onClick={() => onToggleCategory(cat.id)}
                     disabled={!active && selectedCategories.length >= FREEPLAY_CATEGORY_LIMIT}
-                    className={`btn-tactile min-h-[40px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
+                    className={`btn-tactile min-h-[44px] px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
                       active
                         ? 'bg-term-accent-soft border-term-accent-border text-term-accent-text'
                         : 'bg-term-panel border-term-border text-term-muted hover:text-term-heading hover:border-term-border-strong disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-term-muted disabled:hover:border-term-border'
