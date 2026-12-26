@@ -211,4 +211,22 @@ const graveyardIndexHtml = replaceMeta(baseTemplate, {
 fs.writeFileSync(path.join(graveyardDir, 'index.html'), graveyardIndexHtml, 'utf8');
 console.log('Generated: dist/graveyard/index.html');
 
+// 5. Add a direct alias for LGTM.SH without duplicating its source HTML.
+const lgtmSourcePath = path.join(distDir, 'graveyard', 'lgtm-sh', 'index.html');
+const lgtmAliasDir = path.join(distDir, 'lgtm-sh');
+if (fs.existsSync(lgtmSourcePath)) {
+  if (!fs.existsSync(lgtmAliasDir)) {
+    fs.mkdirSync(lgtmAliasDir, { recursive: true });
+  }
+  const lgtmAliasHtml = fs
+    .readFileSync(lgtmSourcePath, 'utf8')
+    .replaceAll('../../assets/', '../assets/');
+  fs.writeFileSync(path.join(lgtmAliasDir, 'index.html'), lgtmAliasHtml, 'utf8');
+  console.log('Generated: dist/lgtm-sh/index.html');
+
+  const lgtmCleanUrlHtml = lgtmAliasHtml.replaceAll('../assets/', 'assets/');
+  fs.writeFileSync(path.join(distDir, 'lgtm-sh.html'), lgtmCleanUrlHtml, 'utf8');
+  console.log('Generated: dist/lgtm-sh.html');
+}
+
 console.log('All static blog, links, and graveyard pages pre-rendered successfully!');

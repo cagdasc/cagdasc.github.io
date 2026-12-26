@@ -17,13 +17,24 @@ function attachLocalRelayMiddleware(middlewares: Connect.Server): void {
   });
 }
 
+function attachLgtmRouteMiddleware(middlewares: Connect.Server): void {
+  middlewares.use((req, _res, next) => {
+    if (req.url === '/lgtm-sh' || req.url === '/lgtm-sh/') {
+      req.url = '/graveyard/lgtm-sh/index.html';
+    }
+    next();
+  });
+}
+
 function lumenLocalRelayPlugin(): Plugin {
   return {
     name: 'lumentv-local-relay',
     configureServer(server) {
+      attachLgtmRouteMiddleware(server.middlewares);
       attachLocalRelayMiddleware(server.middlewares);
     },
     configurePreviewServer(server) {
+      attachLgtmRouteMiddleware(server.middlewares);
       attachLocalRelayMiddleware(server.middlewares);
     },
   };
