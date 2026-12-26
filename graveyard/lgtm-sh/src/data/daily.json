@@ -7,6 +7,36 @@
         "android-webview-js-interface",
         "ios-ats-arbitrary-loads",
         "ios-fastlane-match-nuke"
+      ],
+      "28-Dec-2026": [
+        "android-gate-06",
+        "android-gate-08",
+        "ios-gate-06",
+        "ios-gate-08"
+      ],
+      "29-Dec-2026": [
+        "android-gate-10",
+        "android-gate-12",
+        "ios-gate-10",
+        "ios-gate-12"
+      ],
+      "30-Dec-2026": [
+        "android-gate-14",
+        "android-gate-16",
+        "ios-gate-14",
+        "ios-gate-16"
+      ],
+      "31-Dec-2026": [
+        "android-gate-18",
+        "android-gate-20",
+        "ios-gate-18",
+        "ios-gate-20"
+      ],
+      "01-Jan-2027": [
+        "android-gate-22",
+        "android-gate-24",
+        "ios-gate-22",
+        "ios-gate-24"
       ]
     },
     "web": {
@@ -15,6 +45,36 @@
         "react-xss-innerhtml",
         "web-cors-wildcard-creds",
         "react-hydration-mismatch-script"
+      ],
+      "28-Dec-2026": [
+        "typescript-gate-06",
+        "typescript-gate-08",
+        "react-gate-06",
+        "web-gate-07"
+      ],
+      "29-Dec-2026": [
+        "typescript-gate-10",
+        "typescript-gate-12",
+        "react-gate-08",
+        "web-gate-09"
+      ],
+      "30-Dec-2026": [
+        "typescript-gate-14",
+        "typescript-gate-16",
+        "react-gate-10",
+        "web-gate-11"
+      ],
+      "31-Dec-2026": [
+        "typescript-gate-18",
+        "typescript-gate-20",
+        "react-gate-12",
+        "web-gate-13"
+      ],
+      "01-Jan-2027": [
+        "typescript-gate-22",
+        "typescript-gate-24",
+        "react-gate-14",
+        "web-gate-15"
       ]
     },
     "backend": {
@@ -23,6 +83,36 @@
         "springboot-jdbc-sql-concat",
         "springboot-actuator-exposure",
         "rust-buildrs-curl"
+      ],
+      "28-Dec-2026": [
+        "java-reflection-class-load",
+        "java-gate-07",
+        "springboot-requestmapping-wildcard",
+        "rust-gate-06"
+      ],
+      "29-Dec-2026": [
+        "java-gate-09",
+        "java-gate-11",
+        "springboot-jpa-open-in-view",
+        "rust-gate-08"
+      ],
+      "30-Dec-2026": [
+        "java-gate-13",
+        "java-gate-15",
+        "springboot-gate-08",
+        "rust-gate-10"
+      ],
+      "31-Dec-2026": [
+        "java-gate-17",
+        "java-gate-19",
+        "springboot-gate-10",
+        "rust-gate-12"
+      ],
+      "01-Jan-2027": [
+        "java-gate-21",
+        "java-gate-23",
+        "springboot-gate-12",
+        "rust-gate-14"
       ]
     },
     "devops": {
@@ -31,6 +121,36 @@
         "cicd-pr-target-checkout",
         "linux-chmod-systemd-pipe",
         "devops-terraform-destroy-plan"
+      ],
+      "28-Dec-2026": [
+        "devops-gate-07",
+        "devops-gate-09",
+        "cicd-deploy-key-exfil",
+        "linux-gate-07"
+      ],
+      "29-Dec-2026": [
+        "devops-gate-11",
+        "devops-gate-13",
+        "ci-cd-gate-07",
+        "linux-gate-09"
+      ],
+      "30-Dec-2026": [
+        "devops-gate-15",
+        "devops-gate-17",
+        "ci-cd-gate-09",
+        "linux-gate-11"
+      ],
+      "31-Dec-2026": [
+        "devops-gate-19",
+        "devops-gate-21",
+        "ci-cd-gate-11",
+        "linux-gate-13"
+      ],
+      "01-Jan-2027": [
+        "devops-gate-23",
+        "devops-gate-25",
+        "ci-cd-gate-13",
+        "linux-gate-15"
       ]
     },
     "brave": {
@@ -39,6 +159,36 @@
         "java-runtime-exec-injection",
         "springboot-devtools-prod",
         "repo-rm-rf-trap"
+      ],
+      "28-Dec-2026": [
+        "android-gate-10",
+        "ios-gate-10",
+        "typescript-gate-10",
+        "react-gate-08"
+      ],
+      "29-Dec-2026": [
+        "ios-gate-08",
+        "typescript-gate-08",
+        "react-gate-10",
+        "web-gate-11"
+      ],
+      "30-Dec-2026": [
+        "typescript-gate-10",
+        "react-gate-12",
+        "web-gate-13",
+        "rust-gate-12"
+      ],
+      "31-Dec-2026": [
+        "react-gate-14",
+        "web-gate-15",
+        "rust-gate-14",
+        "security-gate-12"
+      ],
+      "01-Jan-2027": [
+        "web-gate-17",
+        "rust-gate-16",
+        "security-gate-14",
+        "linux-gate-17"
       ]
     }
   }
