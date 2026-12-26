@@ -161,34 +161,34 @@
         "repo-rm-rf-trap"
       ],
       "28-Dec-2026": [
-        "android-gate-10",
-        "ios-gate-10",
-        "typescript-gate-10",
-        "react-gate-08"
+        "android-gate-26",
+        "ios-gate-26",
+        "typescript-gate-26",
+        "react-gate-16"
       ],
       "29-Dec-2026": [
-        "ios-gate-08",
-        "typescript-gate-08",
-        "react-gate-10",
-        "web-gate-11"
+        "ios-gate-28",
+        "typescript-gate-28",
+        "react-gate-18",
+        "web-gate-19"
       ],
       "30-Dec-2026": [
-        "typescript-gate-10",
-        "react-gate-12",
-        "web-gate-13",
-        "rust-gate-12"
+        "typescript-gate-30",
+        "react-gate-20",
+        "web-gate-21",
+        "rust-gate-18"
       ],
       "31-Dec-2026": [
-        "react-gate-14",
-        "web-gate-15",
-        "rust-gate-14",
-        "security-gate-12"
+        "react-gate-22",
+        "web-gate-23",
+        "rust-gate-20",
+        "security-gate-16"
       ],
       "01-Jan-2027": [
-        "web-gate-17",
-        "rust-gate-16",
-        "security-gate-14",
-        "linux-gate-17"
+        "web-gate-25",
+        "rust-gate-22",
+        "security-gate-18",
+        "linux-gate-19"
       ]
     }
   }

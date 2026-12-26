@@ -11,7 +11,8 @@
     "generate-og": "node scripts/generate-og-images.js",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist dist-lumentv",
-    "lint": "tsc --noEmit"
+    "check:daily": "node scripts/check-daily-schedules.mjs",
+    "lint": "tsc --noEmit && npm run check:daily"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
