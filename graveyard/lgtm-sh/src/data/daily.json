@@ -182,12 +182,12 @@
         "react-gate-22",
         "web-gate-23",
         "rust-gate-20",
-        "security-gate-16"
+        "security-log-service-account-key"
       ],
       "01-Jan-2027": [
         "web-gate-25",
         "rust-gate-22",
-        "security-gate-18",
+        "security-sast-ci-bypass",
         "linux-gate-19"
       ]
     }
