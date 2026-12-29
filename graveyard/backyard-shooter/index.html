@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Backyard Bottle Shooter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;
+    font-family:'Segoe UI',system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+  .hud{position:fixed;pointer-events:none;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.65);z-index:5}
+
+  /* crosshair */
+  #crosshair{left:50%;top:50%;width:0;height:0;--sp:7px}
+  #crosshair div{position:absolute;background:#fff;box-shadow:0 0 2px rgba(0,0,0,.8)}
+  #ch-t{width:2px;height:9px;left:-1px;top:calc(-9px - var(--sp))}
+  #ch-b{width:2px;height:9px;left:-1px;top:var(--sp)}
+  #ch-l{height:2px;width:9px;top:-1px;left:calc(-9px - var(--sp))}
+  #ch-r{height:2px;width:9px;top:-1px;left:var(--sp)}
+  #ch-dot{width:2px;height:2px;left:-1px;top:-1px;border-radius:50%}
+
+  /* timer */
+  #timer{top:18px;left:50%;transform:translateX(-50%);
+    font-family:'Cascadia Mono','JetBrains Mono',Consolas,monospace;
+    font-variant-numeric:tabular-nums;font-size:42px;font-weight:700;letter-spacing:2px}
+  #timer.done{color:#ffd75e;text-shadow:0 0 14px rgba(255,200,60,.8),0 1px 3px rgba(0,0,0,.65)}
+
+  /* status */
+  #status{top:18px;left:20px;font-size:15px;line-height:1.7;font-weight:600;letter-spacing:.5px}
+  #status .ammo{font-family:Consolas,monospace;color:#ffd75e}
+  #status .reloading{color:#ff8a5c}
+
+  /* hint + reset */
+  #hint{bottom:14px;left:50%;transform:translateX(-50%);font-size:12.5px;opacity:.75;letter-spacing:.4px}
+  #resetBtn{position:fixed;top:16px;right:18px;z-index:6;pointer-events:auto;cursor:pointer;
+    background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);color:#fff;
+    font-size:13px;font-weight:600;padding:7px 16px;border-radius:6px;letter-spacing:.5px}
+  #resetBtn:hover{background:rgba(255,255,255,.18)}
+
+  /* overlay */
+  #overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    background:rgba(10,8,4,.55);backdrop-filter:blur(3px);cursor:pointer}
+  #overlay .card{text-align:center;color:#fff}
+  #overlay h1{font-size:34px;margin:0 0 10px;letter-spacing:1px;text-shadow:0 2px 8px rgba(0,0,0,.7)}
+  #overlay p{font-size:15px;opacity:.85;margin:4px 0}
+  #overlay .cta{margin-top:22px;font-size:19px;font-weight:700;color:#ffd75e;animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  #overlay.hidden{display:none}
+  #finalMsg{position:fixed;top:74px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;
+    color:#ffd75e;font-size:17px;font-weight:700;letter-spacing:1px;text-shadow:0 1px 4px rgba(0,0,0,.7);display:none}
+</style>
+<script>
+  window.__errors = [];
+  window.addEventListener('error', e => window.__errors.push(String(e.message)));
+  window.addEventListener('unhandledrejection', e => window.__errors.push('rejection: ' + String(e.reason)));
+</script>
+<script type="importmap">
+  { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="crosshair" class="hud"><div id="ch-t"></div><div id="ch-b"></div><div id="ch-l"></div><div id="ch-r"></div><div id="ch-dot"></div></div>
+<div id="timer" class="hud">READY</div>
+<div id="status" class="hud">BOTTLES: <span id="bottlesLeft">3</span>/3<br><span id="weaponLabel">1: LMG</span> <span class="ammo" id="ammoLabel"></span></div>
+<div id="finalMsg" class="hud"></div>
+<div id="hint" class="hud">LMB: Shoot &nbsp;|&nbsp; RMB (hold): Aim &nbsp;|&nbsp; SPACE: Jump &nbsp;|&nbsp; 1/2: Weapon &nbsp;|&nbsp; R: Reset &nbsp;|&nbsp; WASD: Move</div>
+<button id="resetBtn">RESET (R)</button>
+
+<div id="overlay">
+  <div class="card">
+    <h1>BACKYARD BOTTLE SHOOTER</h1>
+    <p>Smash all 3 bottles as fast as you can. Timer starts on your first shot.</p>
+    <p>LMB fire &nbsp;&bull;&nbsp; RMB hold: aim &nbsp;&bull;&nbsp; SPACE: jump &nbsp;&bull;&nbsp; 1/2 weapon &nbsp;&bull;&nbsp; R reset &nbsp;&bull;&nbsp; ESC pause</p>
+    <div class="cta">CLICK TO PLAY</div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// Known human model: the standard three.js example "Soldier" (Mixamo-rigged, ~1.83m,
+// faces -Z locally, clips: Idle/Walk/Run/TPose). Loaded async; procedural dummy is
+// the fallback if the network fetch fails.
+const SOLDIER_URL = 'https://threejs.org/examples/models/gltf/Soldier.glb';
+// Baked aim-pose bone WORLD quaternions (2-bone IK calibration, soldier faces -Z,
+// weapon grip at group-space (0.24, 1.25, -0.34), support hand at (0.10, 1.30, -0.32)).
+// Re-applied every frame after the animation mixer so arms always hold the weapon.
+const AIM_POSE = [
+  { bone: 'mixamorigRightArm',     q: [0.86979, 0.20443, -0.31755, -0.31755] },
+  { bone: 'mixamorigRightForeArm', q: [0.62456, 0.36699, -0.48747, -0.48747] },
+  { bone: 'mixamorigLeftArm',      q: [-0.43782, -0.43782, 0.78169, -0.07476] },
+  { bone: 'mixamorigLeftForeArm',  q: [-0.62977, -0.62976, 0.40899, 0.1988] },
+];
+const _aimQ = new THREE.Quaternion();
+const _aimPQ = new THREE.Quaternion();
+const _gq = new THREE.Quaternion();
+
+/* ============================================================
+   Procedural textures (canvas based, zero external assets)
+   ============================================================ */
+function canvasTexture(size, draw, repeatX = 1, repeatY = 1) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeatX, repeatY);
+  t.anisotropy = 4;
+  return t;
+}
+
+function grassTexture() {
+  return canvasTexture(512, (g, s) => {
+    g.fillStyle = '#4c7a2e'; g.fillRect(0, 0, s, s);
+    // mow stripes
+    for (let i = 0; i < 8; i++) {
+      g.fillStyle = i % 2 ? 'rgba(255,255,220,0.07)' : 'rgba(0,40,0,0.09)';
+      g.fillRect(0, i * s / 8, s, s / 8);
+    }
+    // noise speckle
+    for (let i = 0; i < 9000; i++) {
+      const v = Math.random();
+      g.fillStyle = v < .5 ? 'rgba(30,70,20,0.25)' : (v < .8 ? 'rgba(120,170,70,0.18)' : 'rgba(200,210,120,0.12)');
+      g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    // tiny wildflower specks
+    const petals = ['#ffe066', '#fff6e0', '#e86aa6', '#c7e86a'];
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle = petals[i % petals.length];
+      g.globalAlpha = 0.45;
+      g.fillRect(Math.random() * s, Math.random() * s, 2.5, 2.5);
+    }
+    g.globalAlpha = 1;
+  }, 10, 10);
+}
+
+function woodTexture(base = '#8a5a33', dark = '#5e3a1e', planks = 5, vertical = true) {
+  return canvasTexture(256, (g, s) => {
+    g.fillStyle = base; g.fillRect(0, 0, s, s);
+    // grain
+    for (let i = 0; i < 260; i++) {
+      g.strokeStyle = `rgba(60,35,15,${0.05 + Math.random() * 0.12})`;
+      g.lineWidth = 1 + Math.random() * 2;
+      g.beginPath();
+      const p = Math.random() * s;
+      if (vertical) { g.moveTo(p, 0); g.bezierCurveTo(p + 6, s * .3, p - 6, s * .7, p + 3, s); }
+      else { g.moveTo(0, p); g.bezierCurveTo(s * .3, p + 6, s * .7, p - 6, s, p + 3); }
+      g.stroke();
+    }
+    // plank seams
+    g.strokeStyle = dark; g.lineWidth = 3;
+    for (let i = 1; i < planks; i++) {
+      const p = i * s / planks;
+      g.beginPath();
+      if (vertical) { g.moveTo(p, 0); g.lineTo(p, s); } else { g.moveTo(0, p); g.lineTo(s, p); }
+      g.stroke();
+    }
+    // weathering blotches
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = `rgba(40,25,10,${Math.random() * 0.12})`;
+      g.beginPath();
+      g.ellipse(Math.random() * s, Math.random() * s, 4 + Math.random() * 18, 3 + Math.random() * 10, Math.random() * 3, 0, 7);
+      g.fill();
+    }
+  });
+}
+
+function concreteTexture() {
+  return canvasTexture(256, (g, s) => {
+    g.fillStyle = '#9a968e'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 4000; i++) {
+      const v = Math.random();
+      g.fillStyle = v < .5 ? 'rgba(70,68,62,0.18)' : 'rgba(200,198,190,0.14)';
+      g.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    // expansion joints
+    g.strokeStyle = 'rgba(50,48,44,0.55)'; g.lineWidth = 3;
+    g.strokeRect(2, 2, s - 4, s - 4);
+    g.beginPath(); g.moveTo(s / 2, 0); g.lineTo(s / 2, s); g.moveTo(0, s / 2); g.lineTo(s, s / 2); g.stroke();
+  }, 3, 3);
+}
+
+/* ============================================================
+   AudioEngine — everything synthesized with Web Audio API
+   ============================================================ */
+class AudioEngine {
+  constructor() { this.ctx = null; }
+
+  unlock() {
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.55;
+      this.master.connect(this.ctx.destination);
+      // shared 1s noise buffer
+      const len = this.ctx.sampleRate;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  _noise() {
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noiseBuf; s.loop = true;
+    s.start();
+    return s;
+  }
+
+  _env(gain, t0, peak, decay) {
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+  }
+
+  lmgShot() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    // tight crack: band-passed noise
+    const n = this._noise();
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = 1500 + Math.random() * 500; bp.Q.value = 0.9;
+    const g = this.ctx.createGain();
+    this._env(g, t, 0.55, 0.09);
+    n.connect(bp).connect(g).connect(this.master);
+    n.stop(t + 0.12);
+    // low thump
+    const n2 = this._noise();
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
+    const g2 = this.ctx.createGain();
+    this._env(g2, t, 0.5, 0.07);
+    n2.connect(lp).connect(g2).connect(this.master);
+    n2.stop(t + 0.1);
+  }
+
+  deagleShot() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    // heavy boom: low-passed noise
+    const n = this._noise();
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, t);
+    lp.frequency.exponentialRampToValueAtTime(180, t + 0.2);
+    const g = this.ctx.createGain();
+    this._env(g, t, 0.95, 0.26);
+    n.connect(lp).connect(g).connect(this.master);
+    n.stop(t + 0.3);
+    // sub sine drop
+    const o = this.ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+    const g2 = this.ctx.createGain();
+    this._env(g2, t, 0.85, 0.22);
+    o.connect(g2).connect(this.master);
+    o.start(t); o.stop(t + 0.25);
+    // metallic snap
+    const n3 = this._noise();
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+    const g3 = this.ctx.createGain();
+    this._env(g3, t, 0.3, 0.04);
+    n3.connect(hp).connect(g3).connect(this.master);
+    n3.stop(t + 0.06);
+    const o3 = this.ctx.createOscillator(); o3.type = 'triangle';
+    o3.frequency.value = 3100 + Math.random() * 600;
+    const g4 = this.ctx.createGain();
+    this._env(g4, t, 0.12, 0.06);
+    o3.connect(g4).connect(this.master);
+    o3.start(t); o3.stop(t + 0.08);
+  }
+
+  glassShatter() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const n = this._noise();
+    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2800;
+    const g = this.ctx.createGain();
+    this._env(g, t, 0.5, 0.35);
+    n.connect(hp).connect(g).connect(this.master);
+    n.stop(t + 0.4);
+    // random glass pings
+    for (let i = 0; i < 4; i++) {
+      const tt = t + Math.random() * 0.09;
+      const o = this.ctx.createOscillator(); o.type = 'sine';
+      o.frequency.value = 1800 + Math.random() * 3600;
+      const gg = this.ctx.createGain();
+      this._env(gg, tt, 0.09 + Math.random() * 0.07, 0.07 + Math.random() * 0.06);
+      o.connect(gg).connect(this.master);
+      o.start(tt); o.stop(tt + 0.16);
+    }
+  }
+
+  click(freq = 900, vol = 0.12) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(); o.type = 'square'; o.frequency.value = freq;
+    const g = this.ctx.createGain();
+    this._env(g, t, vol, 0.035);
+    o.connect(g).connect(this.master);
+    o.start(t); o.stop(t + 0.05);
+  }
+
+  switchClick() { this.click(1100, 0.1); setTimeout(() => this.click(700, 0.08), 70); }
+  reloadClick() { this.click(500, 0.14); setTimeout(() => this.click(850, 0.12), 130); }
+}
+
+/* ============================================================
+   BackyardScene — environment, lighting, props
+   ============================================================ */
+class BackyardScene {
+  constructor(scene) {
+    this.scene = scene;
+    this.rayTargets = [];   // meshes the aim ray can hit (for tracer endpoints)
+    this.colliders = [];    // opaque blockers
+    this.build();
+  }
+
+  _add(mesh, { cast = true, receive = true, ray = true } = {}) {
+    mesh.castShadow = cast; mesh.receiveShadow = receive;
+    this.scene.add(mesh);
+    if (ray) { mesh.userData.static = true; this.rayTargets.push(mesh); }
+    return mesh;
+  }
+
+  build() {
+    const scene = this.scene;
+
+    // --- sky / fog / lights ---
+    scene.background = new THREE.Color(0xffd9a3);
+    scene.fog = new THREE.Fog(0xffd9a3, 30, 75);
+
+    // gradient sky dome (golden hour: warm horizon -> soft blue zenith)
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        cTop: { value: new THREE.Color(0x7fb0d8) },
+        cMid: { value: new THREE.Color(0xffd9a3) },
+        cBot: { value: new THREE.Color(0xf7b267) },
+      },
+      vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `varying vec3 vP; uniform vec3 cTop; uniform vec3 cMid; uniform vec3 cBot;
+        void main(){
+          float h = normalize(vP).y;
+          vec3 c = h >= 0.0 ? mix(cMid, cTop, pow(h, 0.55)) : mix(cMid, cBot, pow(-h, 0.5));
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(90, 32, 16), skyMat);
+    skyDome.renderOrder = -1;
+    scene.add(skyDome);
+
+    const hemi = new THREE.HemisphereLight(0xffe6bd, 0x3d5c2a, 0.85);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xffc37a, 2.1);
+    sun.position.set(-14, 11, 8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
+    sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
+    sun.shadow.camera.near = 1; sun.shadow.camera.far = 50;
+    sun.shadow.bias = -0.0004;
+    scene.add(sun);
+    scene.add(sun.target);
+
+    // sun glow sprite on the horizon
+    const glowTex = canvasTexture(128, (g, s) => {
+      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      grad.addColorStop(0, 'rgba(255,244,214,1)');
+      grad.addColorStop(0.25, 'rgba(255,214,140,0.55)');
+      grad.addColorStop(1, 'rgba(255,190,100,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, s, s);
+    });
+    const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, opacity: 0.9,
+    }));
+    sunSprite.position.copy(sun.position).normalize().multiplyScalar(84);
+    sunSprite.scale.setScalar(26);
+    scene.add(sunSprite);
+
+    // --- grass ground ---
+    const grassMat = new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), grassMat);
+    ground.rotation.x = -Math.PI / 2;
+    this._add(ground, { cast: false });
+
+    // --- concrete patio ---
+    const patio = new THREE.Mesh(
+      new THREE.BoxGeometry(8, 0.06, 6),
+      new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.95 })
+    );
+    patio.position.set(0, 0.03, 1);
+    this._add(patio, { cast: false });
+
+    // --- wooden privacy fences (rectangle around the yard) ---
+    const fenceWood = woodTexture('#8a5a33', '#553418', 6, true);
+    fenceWood.repeat.set(1, 1);
+    const fenceMat = new THREE.MeshStandardMaterial({ map: fenceWood, roughness: 0.9 });
+    const FX = 8.5, Z0 = -17, Z1 = 6.5;   // fence bounds
+    const FH = 2.2;
+    const plank = (w, h, d, x, y, z, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), fenceMat);
+      m.position.set(x, y, z); m.rotation.y = ry;
+      return this._add(m);
+    };
+    // side fences (along z)
+    for (const x of [-FX, FX]) {
+      plank(0.12, FH, Z1 - Z0, x, FH / 2, (Z0 + Z1) / 2);
+      // posts
+      for (let z = Z0; z <= Z1; z += 3.4) plank(0.2, FH + 0.25, 0.2, x, (FH + 0.25) / 2, z);
+      // rails
+      plank(0.08, 0.12, Z1 - Z0, x + (x < 0 ? 0.1 : -0.1), FH * 0.75, (Z0 + Z1) / 2);
+      plank(0.08, 0.12, Z1 - Z0, x + (x < 0 ? 0.1 : -0.1), FH * 0.3, (Z0 + Z1) / 2);
+    }
+    // back fence (along x)
+    plank(FX * 2, FH, 0.12, 0, FH / 2, Z0);
+    for (let x = -FX; x <= FX; x += 3.4) plank(0.2, FH + 0.25, 0.2, x, (FH + 0.25) / 2, Z0);
+    // front fence with a gap (garden gate look) — two segments
+    plank(FX - 1.2, FH, 0.12, -(FX + 1.2) / 2 - 0.6 + 0.6, FH / 2, Z1);
+    plank(FX - 1.2, FH, 0.12, (FX + 1.2) / 2, FH / 2, Z1);
+
+    // --- shooting bench / rail downrange ---
+    const railWood = woodTexture('#7c4f2c', '#4c2f16', 3, false);
+    const railMat = new THREE.MeshStandardMaterial({ map: railWood, roughness: 0.92 });
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.12, 0.5), railMat);
+    rail.position.set(-0.8, 1.02, -7);
+    this._add(rail);
+    for (const dx of [-2, 2]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), railMat);
+      leg.position.set(-0.8 + dx, 0.5, -7);
+      this._add(leg);
+    }
+    // weathered fence posts downrange (storytelling)
+    for (const [px, pz] of [[-3.4, -9.5], [3.2, -12.5]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 1.5, 7),
+        new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 1 }));
+      post.position.set(px, 0.75, pz);
+      this._add(post);
+    }
+
+    // --- upturned crate ---
+    const crateMat = new THREE.MeshStandardMaterial({ map: woodTexture('#96683c', '#5f4020', 4, true), roughness: 0.95 });
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.9), crateMat);
+    crate.position.set(0.9, 0.35, -11);
+    crate.rotation.y = 0.35;
+    this._add(crate);
+
+    // --- barrel / stump ---
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.42, 0.38, 0.95, 14),
+      new THREE.MeshStandardMaterial({ color: 0x7a4a28, roughness: 0.85, metalness: 0.15 })
+    );
+    barrel.position.set(-0.3, 0.475, -14.5);
+    this._add(barrel);
+    for (const y of [0.25, 0.7]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.415, 0.02, 6, 20),
+        new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.6, metalness: 0.5 }));
+      ring.rotation.x = Math.PI / 2; ring.position.set(-0.3, y, -14.5);
+      this._add(ring, { ray: false });
+    }
+
+    // --- low-poly trees ---
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6e4a26, roughness: 1 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f7a2c, roughness: 1, flatShading: true });
+    const tree = (x, z, s = 1) => {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18 * s, 0.26 * s, 1.6 * s, 7), trunkMat);
+      trunk.position.y = 0.8 * s; trunk.castShadow = true; g.add(trunk);
+      for (let i = 0; i < 3; i++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry((1.5 - i * 0.35) * s, 1.5 * s, 7), leafMat);
+        cone.position.y = (1.7 + i * 0.95) * s; cone.castShadow = true; g.add(cone);
+      }
+      g.position.set(x, 0, z);
+      scene.add(g);
+      trunk.userData.static = true; this.rayTargets.push(trunk);
+    };
+    tree(-6.2, -14.5, 1.15);
+    tree(6.4, -15, 0.95);
+    tree(-6.8, 3.5, 0.8);
+
+    // --- bushes ---
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0x4a8a34, roughness: 1, flatShading: true });
+    for (const [bx, bz, bs] of [[-7, -4, 0.8], [7.2, -6, 1], [5.8, 4.8, 0.7], [-4.5, -16, 0.9]]) {
+      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.7 * bs, 1), bushMat);
+      bush.position.set(bx, 0.45 * bs, bz);
+      bush.scale.y = 0.75;
+      this._add(bush);
+    }
+
+    // --- BBQ grill ---
+    const grillG = new THREE.Group();
+    const grillBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.35, 14, 1, false, 0, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.4, metalness: 0.7, side: THREE.DoubleSide }));
+    grillBody.rotation.z = Math.PI; grillBody.rotation.y = Math.PI / 2;
+    grillBody.position.y = 0.85; grillBody.castShadow = true; grillG.add(grillBody);
+    const grillBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.5),
+      new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 0.6, metalness: 0.4 }));
+    grillBase.position.y = 0.45; grillBase.castShadow = true; grillG.add(grillBase);
+    for (const [lx, lz] of [[-0.28, -0.18], [0.28, -0.18], [-0.28, 0.18], [0.28, 0.18]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 6),
+        new THREE.MeshStandardMaterial({ color: 0x111, metalness: 0.6, roughness: 0.4 }));
+      leg.position.set(lx, 0.22, lz); grillG.add(leg);
+    }
+    grillG.position.set(5.2, 0, 2.4);
+    grillG.rotation.y = -0.7;
+    scene.add(grillG);
+
+    // --- lawn chair ---
+    const chairMat = new THREE.MeshStandardMaterial({ color: 0x2f6db3, roughness: 0.8 });
+    const chairG = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.06, 1.5), chairMat);
+    seat.position.y = 0.45; seat.castShadow = true; chairG.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.9, 0.06), chairMat);
+    back.position.set(0, 0.85, -0.72); back.rotation.x = -0.25; back.castShadow = true; chairG.add(back);
+    for (const [lx, lz] of [[-0.28, 0.6], [0.28, 0.6], [-0.28, -0.6], [0.28, -0.6]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.45, 6),
+        new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.3 }));
+      leg.position.set(lx, 0.22, lz); chairG.add(leg);
+    }
+    chairG.position.set(-4.6, 0, 2.8);
+    chairG.rotation.y = 0.9;
+    scene.add(chairG);
+  }
+}
+
+/* ============================================================
+   Bottles — glass targets + shatter shards
+   ============================================================ */
+const BOTTLE_SPOTS = [
+  { pos: new THREE.Vector3(-0.8, 1.08, -7.0), tint: 0x1b5e34 },   // dark beer green
+  { pos: new THREE.Vector3(0.9, 0.70, -11.0), tint: 0x7a4310 },   // amber/brown
+  { pos: new THREE.Vector3(-0.3, 0.95, -14.5), tint: 0x2563ab },  // cobalt blue
+];
+
+function bottleGeometry() {
+  const pts = [
+    [0.001, 0], [0.042, 0], [0.046, 0.02], [0.046, 0.15],
+    [0.042, 0.185], [0.017, 0.225], [0.015, 0.29], [0.019, 0.30], [0.019, 0.325], [0.001, 0.33],
+  ].map(p => new THREE.Vector2(p[0], p[1]));
+  return new THREE.LatheGeometry(pts, 18);
+}
+
+class Bottle {
+  constructor(scene, spot, index) {
+    this.index = index;
+    this.alive = true;
+    this.group = new THREE.Group();
+    this.group.position.copy(spot.pos);
+    this.group.scale.setScalar(1.35); // chunkier, easier to hit
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(spot.tint),
+      transmission: 0.7, thickness: 0.09, ior: 1.5,
+      roughness: 0.06, metalness:0,
+      attenuationColor: new THREE.Color(spot.tint), attenuationDistance: 0.12,
+      clearcoat: 0.6, clearcoatRoughness: 0.15,
+      side: THREE.DoubleSide,
+    });
+    this.body = new THREE.Mesh(bottleGeometry(), glassMat);
+    this.body.castShadow = true;
+    this.body.userData.bottle = this;
+    this.group.add(this.body);
+
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.019, 0.019, 0.025, 10),
+      new THREE.MeshStandardMaterial({ color: 0xb8b8b8, metalness: 0.8, roughness: 0.3 })
+    );
+    cap.position.y = 0.335;
+    this.group.add(cap);
+
+    scene.add(this.group);
+  }
+
+  shatter(scene, shardPool) {
+    this.alive = false;
+    this.group.visible = false;
+    const wp = new THREE.Vector3();
+    this.body.getWorldPosition(wp);
+    wp.y += 0.15;
+    for (let i = 0; i < 18; i++) {
+      const shard = shardPool.get();
+      if (!shard) break;
+      shard.mesh.position.copy(wp).add(new THREE.Vector3(
+        (Math.random() - 0.5) * 0.08, Math.random() * 0.25, (Math.random() - 0.5) * 0.08));
+      shard.vel.set((Math.random() - 0.5) * 3.2, 1.5 + Math.random() * 3, (Math.random() - 0.5) * 3.2 - 0.6);
+      shard.ang.set((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12);
+      shard.age = 0;
+      shard.mesh.material.color.setHex(this.tint ?? 0x9fd8b0);
+      shard.mesh.material.opacity = 0.7;
+      shard.mesh.visible = true;
+    }
+  }
+}
+
+class BottleManager {
+  constructor(scene) {
+    this.scene = scene;
+    this.shards = [];       // { mesh, vel, ang, age }
+    this.shardGeo = new THREE.TetrahedronGeometry(0.035);
+    this.reset();
+  }
+
+  get tinted() { return true; }
+
+  reset() {
+    // remove old bottles
+    if (this.bottles) for (const b of this.bottles) this.scene.remove(b.group);
+    this.bottles = BOTTLE_SPOTS.map((s, i) => {
+      const b = new Bottle(this.scene, s, i);
+      b.tint = s.tint;
+      return b;
+    });
+    // clear shards & tracers & shells handled by game (fx arrays passed in clearFx)
+    this.remaining = () => this.bottles.filter(b => b.alive).length;
+  }
+
+  // simple shard pool
+  _makeShard() {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x9fd8b0, transparent: true, opacity: 0.7,
+      roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(this.shardGeo, mat);
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return { mesh, vel: new THREE.Vector3(), ang: new THREE.Vector3(), age: 0 };
+  }
+
+  get shardPool() {
+    if (!this._pool) {
+      this._pool = [];
+      for (let i = 0; i < 72; i++) this._pool.push(this._makeShard());
+      this._poolIdx = 0;
+    }
+    return {
+      get: () => {
+        const s = this._pool[this._poolIdx % this._pool.length];
+        this._poolIdx++;
+        return s;
+      }
+    };
+  }
+
+  hitMeshes() { return this.bottles.filter(b => b.alive).map(b => b.body); }
+
+  shatter(bottle) {
+    bottle.shatter(this.scene, this.shardPool);
+  }
+
+  update(dt) {
+    for (const sh of this._allShards()) {
+      if (!sh.mesh.visible) continue;
+      sh.age += dt;
+      sh.vel.y -= 9.8 * dt;
+      sh.mesh.position.addScaledVector(sh.vel, dt);
+      sh.mesh.rotation.x += sh.ang.x * dt;
+      sh.mesh.rotation.y += sh.ang.y * dt;
+      sh.mesh.rotation.z += sh.ang.z * dt;
+      if (sh.mesh.position.y < 0.04) {
+        sh.mesh.position.y = 0.04;
+        if (sh.vel.y < 0) {
+          sh.vel.y *= -0.38;
+          sh.vel.x *= 0.75; sh.vel.z *= 0.75;
+          sh.ang.multiplyScalar(0.6);
+          if (Math.abs(sh.vel.y) < 0.4) sh.vel.y = 0;
+        }
+      }
+      if (sh.age > 2.2) {
+        sh.mesh.material.opacity = Math.max(0, 0.7 * (1 - (sh.age - 2.2) / 0.6));
+        if (sh.age > 2.8) sh.mesh.visible = false;
+      }
+    }
+  }
+
+  _allShards() { return this._pool ? this._pool : []; }
+}
+
+/* ============================================================
+   PlayerDummy — crash-test mannequin built from primitives
+   ============================================================ */
+class PlayerDummy {
+  constructor(scene) {
+    this.group = new THREE.Group();
+    this.rig = new THREE.Group();   // procedural fallback rig (hidden once soldier loads)
+    this.group.add(this.rig);
+    const orange = new THREE.MeshStandardMaterial({ color: 0xe8641b, roughness: 0.85 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xd9d2c4, roughness: 0.9 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x33383d, roughness: 0.8 });
+
+    const box = (w, h, d, mat) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.castShadow = true;
+      return m;
+    };
+
+    // legs
+    this.legL = box(0.16, 0.82, 0.18, dark); this.legL.position.set(-0.13, 0.41, 0);
+    this.legR = box(0.16, 0.82, 0.18, dark); this.legR.position.set(0.13, 0.41, 0);
+    // torso (pitches with aim)
+    this.torso = new THREE.Group();
+    const chest = box(0.46, 0.55, 0.26, orange); chest.position.y = 0.28;
+    const belly = box(0.38, 0.2, 0.22, skin); belly.position.y = -0.05;
+    this.torso.add(chest, belly);
+    this.torso.position.y = 0.85;
+    // head
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skin);
+    head.castShadow = true; head.position.y = 0.72;
+    this.torso.add(head);
+    const visor = box(0.2, 0.06, 0.06, dark); visor.position.set(0, 0.74, -0.12);
+    this.torso.add(visor);
+
+    // arms — right arm reaches forward to hold the weapon
+    this.armR = new THREE.Group();
+    const upperR = box(0.12, 0.34, 0.12, orange); upperR.position.y = -0.17;
+    const foreR = box(0.1, 0.32, 0.1, skin); foreR.position.set(0, -0.34, -0.18); foreR.rotation.x = -1.2;
+    this.armR.add(upperR, foreR);
+    this.armR.position.set(0.3, 0.5, 0);
+    this.armR.rotation.x = -1.35;
+
+    this.armL = new THREE.Group();
+    const upperL = box(0.12, 0.34, 0.12, orange); upperL.position.y = -0.17;
+    const foreL = box(0.1, 0.32, 0.1, skin); foreL.position.set(0, -0.34, -0.16); foreL.rotation.x = -1.1;
+    this.armL.add(upperL, foreL);
+    this.armL.position.set(-0.3, 0.5, 0);
+    this.armL.rotation.x = -1.2;
+    this.armL.rotation.z = 0.35;
+
+    this.torso.add(this.armR, this.armL);
+    this.rig.add(this.legL, this.legR, this.torso);
+
+    // weapon holder at group level (works for both soldier and fallback rig)
+    this.weaponHolder = new THREE.Group();
+    this.weaponHolder.position.set(0.23, 1.28, -0.30);
+    this.group.add(this.weaponHolder);
+
+    // soldier model state
+    this.soldier = null;
+    this.mixer = null;
+    this.actions = {};
+    this.bones = {};
+    this.animName = '';
+    this.loadSoldier();
+
+    scene.add(this.group);
+    this.group.position.set(0, 0.06, 1.5);
+  }
+
+  loadSoldier() {
+    new GLTFLoader().load(SOLDIER_URL, (gltf) => {
+      const model = gltf.scene;
+      model.traverse(o => {
+        if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+        if (o.isBone) this.bones[o.name] = o;
+      });
+      this.soldier = model;
+      this.group.add(model);
+      this.rig.visible = false; // procedural dummy is now just a fallback
+
+      this.mixer = new THREE.AnimationMixer(model);
+      for (const clip of gltf.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
+      this.playAnim('Idle');
+
+      window.__soldierLoaded = true;
+    }, undefined, () => { window.__soldierLoaded = false; }); // offline -> keep fallback rig
+  }
+
+  playAnim(name) {
+    if (!this.actions[name] || this.animName === name) return;
+    const next = this.actions[name];
+    const prev = this.actions[this.animName];
+    if (prev) prev.fadeOut(0.25);
+    next.reset().fadeIn(0.25).play();
+    this.animName = name;
+  }
+
+  // re-assert baked arm orientations after the mixer ran (arms always hold the weapon).
+  // Baked quats are model-space; compose with the group's world quaternion (yaw).
+  applyAimPose() {
+    if (!this.soldier) return;
+    this.group.updateMatrixWorld();
+    this.group.getWorldQuaternion(_gq);
+    for (const { bone, q } of AIM_POSE) {
+      const b = this.bones[bone];
+      if (!b || !b.parent) continue;
+      b.parent.getWorldQuaternion(_aimPQ);
+      _aimQ.fromArray(q).premultiply(_gq); // desired world orientation
+      b.quaternion.copy(_aimPQ.invert().multiply(_aimQ));
+    }
+  }
+
+  update(dt, moving) {
+    if (this.mixer) {
+      this.playAnim(moving ? 'Walk' : 'Idle');
+      this.mixer.update(dt);
+      this.applyAimPose();
+    }
+  }
+
+  setAim(pitch, yaw) {
+    this.group.rotation.y = yaw;
+    this.weaponHolder.rotation.x = THREE.MathUtils.clamp(pitch, -1.1, 0.9);
+    if (this.soldier) return; // fallback rig only
+    this.torso.rotation.x = THREE.MathUtils.clamp(pitch * 0.25, -0.35, 0.35);
+    this.armR.rotation.x = -1.35 + THREE.MathUtils.clamp(pitch * 0.5, -0.5, 0.5);
+    this.armL.rotation.x = -1.2 + THREE.MathUtils.clamp(pitch * 0.4, -0.4, 0.4);
+  }
+
+  walkPhase(t, moving) {
+    const s = moving ? Math.sin(t * 9) * 0.45 : 0;
+    this.legL.rotation.x = s;
+    this.legR.rotation.x = -s;
+  }
+}
+
+/* ============================================================
+   Weapons — primitive-built LMG + Desert Eagle
+   ============================================================ */
+function buildLMG() {
+  const g = new THREE.Group();
+  const black = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.55, metalness: 0.55 });
+  const grey = new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness: 0.5, metalness: 0.6 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6e4522, roughness: 0.9 });
+
+  const add = (geo, mat, x, y, z, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true;
+    g.add(m); return m;
+  };
+  // receiver
+  add(new THREE.BoxGeometry(0.09, 0.13, 0.62), black, 0, 0, 0);
+  // barrel + shroud
+  add(new THREE.CylinderGeometry(0.022, 0.022, 0.55, 8), grey, 0, 0.02, -0.55, Math.PI / 2);
+  add(new THREE.CylinderGeometry(0.038, 0.038, 0.3, 8), black, 0, 0.02, -0.45, Math.PI / 2);
+  // bulky box mag
+  add(new THREE.BoxGeometry(0.11, 0.17, 0.2), grey, 0, -0.14, 0.02);
+  // stock
+  add(new THREE.BoxGeometry(0.08, 0.12, 0.26), wood, 0, -0.01, 0.42);
+  // grip
+  add(new THREE.BoxGeometry(0.06, 0.14, 0.07), wood, 0, -0.12, 0.22, 0.4);
+  // bipod legs (folded look)
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 5), grey, -0.04, -0.08, -0.6, 0.5);
+  add(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 5), grey, 0.04, -0.08, -0.6, 0.5);
+  // sight
+  add(new THREE.BoxGeometry(0.02, 0.05, 0.02), black, 0, 0.09, -0.2);
+
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.02, -0.85);
+  g.add(muzzle);
+  g.userData.muzzle = muzzle;
+  return g;
+}
+
+function buildDeagle() {
+  const g = new THREE.Group();
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.18, metalness: 0.95 });
+  const darkGrip = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.7 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x6a6f75, roughness: 0.35, metalness: 0.8 });
+
+  const add = (geo, mat, x, y, z, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true;
+    g.add(m); return m;
+  };
+  // chunky slide
+  add(new THREE.BoxGeometry(0.075, 0.1, 0.34), chrome, 0, 0.03, -0.08);
+  // barrel tip
+  add(new THREE.CylinderGeometry(0.026, 0.026, 0.06, 10), steel, 0, 0.03, -0.27, Math.PI / 2);
+  // frame + grip
+  add(new THREE.BoxGeometry(0.07, 0.06, 0.26), steel, 0, -0.04, -0.05);
+  add(new THREE.BoxGeometry(0.065, 0.17, 0.09), darkGrip, 0, -0.13, 0.06, 0.28);
+  // trigger guard
+  add(new THREE.TorusGeometry(0.035, 0.008, 6, 12, Math.PI), steel, 0, -0.075, -0.03, Math.PI);
+  // sight
+  add(new THREE.BoxGeometry(0.015, 0.03, 0.015), darkGrip, 0, 0.095, -0.22);
+
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.03, -0.32);
+  g.add(muzzle);
+  g.userData.muzzle = muzzle;
+  return g;
+}
+
+const WEAPON_DEFS = {
+  lmg: {
+    name: '1: LMG', mag: 100, interval: 0.085, auto: true,
+    reloadTime: 1.3, kick: 0.0042, kickYaw: 0.0012, spread: 5,
+    sound: (a) => a.lmgShot(),
+  },
+  deagle: {
+    name: '2: DEAGLE', mag: 7, interval: 0.22, auto: false,
+    reloadTime: 1.5, kick: 0.021, kickYaw: 0.004, spread: 10,
+    sound: (a) => a.deagleShot(),
+  },
+};
+
+/* CC0 gun models (Arctic Station FPS Kit, 3dassets.dev — real-world metres,
+   +Y up, muzzle toward +Z, origin at footprint centre on the ground).
+   offset: placement after Ry(PI) flip so the grip lands on the baked IK hand.
+   muzzle: holder-local muzzle point (tracers/flash/shells originate here). */
+const GUN_MODELS = {
+  lmg: {
+    url: 'https://cdn.3dassets.dev/assets/28507/v1/model.glb',
+    offset: [0.005, -0.225, -0.267],
+    muzzle: [0.005, 0.133, -0.804],
+  },
+  deagle: {
+    url: 'https://cdn.3dassets.dev/assets/28498/v1/model.glb',
+    offset: [0.023, -0.12, -0.11],
+    muzzle: [0.023, 0.09, -0.228],
+  },
+};
+
+/* ============================================================
+   Effects — tracers, muzzle flash, shell casings
+   ============================================================ */
+class Effects {
+  constructor(scene) {
+    this.scene = scene;
+    this.tracers = [];
+    this.flashes = [];
+    this.shells = [];
+
+    // tracer pool
+    const tracerGeo = new THREE.CylinderGeometry(0.009, 0.009, 1, 5);
+    tracerGeo.translate(0, 0.5, 0); // pivot at base
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0 });
+      const m = new THREE.Mesh(tracerGeo, mat);
+      m.visible = false;
+      scene.add(m);
+      this.tracers.push({ mesh: m, age: 0 });
+      this._tIdx = (this._tIdx ?? -1);
+    }
+    this._tIdx = 0;
+
+    // muzzle flash: emissive star/cone + point light
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    for (let i = 0; i < 4; i++) {
+      const grp = new THREE.Group();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), flashMat.clone());
+      cone.rotation.x = -Math.PI / 2;
+      cone.position.z = -0.08;
+      grp.add(cone);
+      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.05), flashMat.clone());
+      star.scale.set(1, 1, 2.2);
+      grp.add(star);
+      const light = new THREE.PointLight(0xffb347, 0, 6, 2);
+      grp.add(light);
+      grp.visible = false;
+      scene.add(grp);
+      this.flashes.push({ grp, age: 0 });
+    }
+    this._fIdx = 0;
+
+    // shells
+    const shellGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.045, 6);
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xd4a017, metalness: 0.9, roughness: 0.25 });
+    for (let i = 0; i < 30; i++) {
+      const m = new THREE.Mesh(shellGeo, shellMat.clone());
+      m.visible = false;
+      scene.add(m);
+      this.shells.push({ mesh: m, vel: new THREE.Vector3(), age: 0 });
+    }
+    this._sIdx = 0;
+  }
+
+  tracer(from, to) {
+    const t = this.tracers[this._tIdx++ % this.tracers.length];
+    const dir = new THREE.Vector3().subVectors(to, from);
+    const len = dir.length();
+    if (len < 0.01) return;
+    t.mesh.position.copy(from);
+    t.mesh.scale.set(1, len, 1);
+    t.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    t.mesh.material.opacity = 0.9;
+    t.mesh.visible = true;
+    t.age = 0;
+  }
+
+  flash(worldPos, worldQuat, size = 1) {
+    const f = this.flashes[this._fIdx++ % this.flashes.length];
+    f.grp.position.copy(worldPos);
+    f.grp.quaternion.copy(worldQuat);
+    f.grp.scale.setScalar(size * (0.8 + Math.random() * 0.5));
+    f.grp.rotation.z = Math.random() * Math.PI;
+    f.grp.visible = true;
+    f.grp.children[0].material.opacity = 1;
+    f.grp.children[1].material.opacity = 1;
+    f.grp.children[2].intensity = 14 * size;
+    f.age = 0;
+  }
+
+  shell(worldPos, worldQuat, big = false) {
+    const s = this.shells[this._sIdx++ % this.shells.length];
+    s.mesh.position.copy(worldPos);
+    s.mesh.visible = true;
+    s.mesh.material.opacity = 1;
+    s.mesh.scale.setScalar(big ? 1.4 : 1);
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(worldQuat);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(worldQuat);
+    s.vel.copy(right).multiplyScalar(1.6 + Math.random())
+      .addScaledVector(up, 1.8 + Math.random())
+      .add(new THREE.Vector3((Math.random() - .5), 0, (Math.random() - .5)));
+    s.age = 0;
+    s.rest = false;
+  }
+
+  update(dt) {
+    for (const t of this.tracers) {
+      if (!t.mesh.visible) continue;
+      t.age += dt;
+      t.mesh.material.opacity = Math.max(0, 0.9 * (1 - t.age / 0.09));
+      if (t.age > 0.09) t.mesh.visible = false;
+    }
+    for (const f of this.flashes) {
+      if (!f.grp.visible) continue;
+      f.age += dt;
+      const k = Math.max(0, 1 - f.age / 0.055);
+      f.grp.children[0].material.opacity = k;
+      f.grp.children[1].material.opacity = k;
+      f.grp.children[2].intensity = 14 * k;
+      if (f.age > 0.055) f.grp.visible = false;
+    }
+    for (const s of this.shells) {
+      if (!s.mesh.visible) continue;
+      s.age += dt;
+      if (!s.rest) {
+        s.vel.y -= 9.8 * dt;
+        s.mesh.position.addScaledVector(s.vel, dt);
+        s.mesh.rotation.x += dt * 14; s.mesh.rotation.z += dt * 9;
+        if (s.mesh.position.y < 0.05) {
+          s.mesh.position.y = 0.05;
+          s.vel.y *= -0.35; s.vel.x *= 0.6; s.vel.z *= 0.6;
+          if (Math.abs(s.vel.y) < 0.3) s.rest = true;
+        }
+      }
+      if (s.age > 1.4) {
+        s.mesh.material.opacity = Math.max(0, 1 - (s.age - 1.4) / 0.4);
+        if (s.age > 1.8) s.mesh.visible = false;
+      }
+    }
+  }
+}
+
+/* ============================================================
+   Game — state, input, camera, loop, HUD
+   ============================================================ */
+class Game {
+  constructor() {
+    this.audio = new AudioEngine();
+    this.state = 'READY';           // READY | RUNNING | DONE
+    this.t0 = 0; this.finalMs = 0;
+    this.yaw = 0; this.pitch = 0;
+    this.recoilPitch = 0; this.recoilYaw = 0;
+    this.spread = 0;
+    this.adsT = 0; this.adsOn = false;
+    this.firing = false;
+    this.weaponKey = 'lmg';
+    this.ammo = { lmg: 100, deagle: 7 };
+    this.reloading = false; this.reloadEnd = 0;
+    this.lastShot = 0;
+    this.keys = {};
+    this.walkT = 0;
+    this.weaponKick = 0;
+    this.vy = 0;
+    this.grounded = true;
+    this.baseY = 0.06;
+
+    this.initRenderer();
+    this.scene = new THREE.Scene();
+    this.backyard = new BackyardScene(this.scene);
+    this.dummy = new PlayerDummy(this.scene);
+    this.bottles = new BottleManager(this.scene);
+    this.fx = new Effects(this.scene);
+    this.buildWeapons();
+    this.initCamera();
+    this.initHUD();
+    this.initInput();
+
+    this.clock = new THREE.Clock();
+    this.raycaster = new THREE.Raycaster();
+    this.renderer.setAnimationLoop(() => this.frame());
+    window.__game = this; // debug/test hook
+  }
+
+  /* ---------- setup ---------- */
+  initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    document.getElementById('app').appendChild(this.renderer.domElement);
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  }
+
+  buildWeapons() {
+    this.weaponMeshes = { lmg: buildLMG(), deagle: buildDeagle() };
+    for (const k in this.weaponMeshes) {
+      this.weaponMeshes[k].visible = (k === this.weaponKey);
+      this.dummy.weaponHolder.add(this.weaponMeshes[k]);
+    }
+    this.loadGunModels();
+  }
+
+  // swap primitive guns for CC0 GLB models; primitives stay as offline fallback
+  loadGunModels() {
+    const loader = new GLTFLoader();
+    let pending = 2;
+    const done = () => { if (--pending === 0) window.__gunsLoaded = true; };
+    for (const key of ['lmg', 'deagle']) {
+      const cfg = GUN_MODELS[key];
+      loader.load(cfg.url, (gltf) => {
+        const model = gltf.scene;
+        model.rotation.y = Math.PI;              // muzzle +Z -> -Z (game forward)
+        model.position.fromArray(cfg.offset);
+        model.traverse(o => {
+          if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; }
+        });
+        const wrapper = new THREE.Group();       // recoil-kick animates wrapper.position.z
+        wrapper.add(model);
+        const muzzle = new THREE.Object3D();
+        muzzle.position.fromArray(cfg.muzzle);
+        wrapper.add(muzzle);
+        wrapper.userData.muzzle = muzzle;
+        const old = this.weaponMeshes[key];
+        this.dummy.weaponHolder.remove(old);
+        this.dummy.weaponHolder.add(wrapper);
+        wrapper.visible = (key === this.weaponKey);
+        this.weaponMeshes[key] = wrapper;
+        (window.__gunModels = window.__gunModels || {})[key] = true;
+        done();
+      }, undefined, () => done());               // load failure -> keep primitive
+    }
+  }
+
+  initCamera() {
+    this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.05, 200);
+    this.scene.add(this.camera);
+  }
+
+  initHUD() {
+    this.el = {
+      timer: document.getElementById('timer'),
+      bottles: document.getElementById('bottlesLeft'),
+      weapon: document.getElementById('weaponLabel'),
+      ammo: document.getElementById('ammoLabel'),
+      crosshair: document.getElementById('crosshair'),
+      overlay: document.getElementById('overlay'),
+      finalMsg: document.getElementById('finalMsg'),
+      resetBtn: document.getElementById('resetBtn'),
+    };
+    this.el.resetBtn.addEventListener('click', () => { this.audio.unlock(); this.reset(); });
+  }
+
+  initInput() {
+    const dom = this.renderer.domElement;
+
+    this.el.overlay.addEventListener('click', () => {
+      this.audio.unlock();
+      dom.requestPointerLock();
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === dom;
+      this.el.overlay.classList.toggle('hidden', this.locked);
+      this.firing = false;
+      this.adsOn = false;
+    });
+
+    document.addEventListener('mousemove', (e) => {
+      if (!this.locked) return;
+      const sens = 0.0022 * (1 - 0.45 * this.adsT);
+      this.yaw -= e.movementX * sens;
+      this.pitch -= e.movementY * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch, -1.15, 0.95);
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (!this.locked) return;
+      if (e.button === 0) {
+        this.firing = true;
+        if (!WEAPON_DEFS[this.weaponKey].auto) this.tryFire();
+      } else if (e.button === 2) {
+        this.adsOn = true; // hold-to-aim: released on mouseup
+      }
+    });
+    document.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.firing = false;
+      if (e.button === 2) this.adsOn = false;
+    });
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    document.addEventListener('wheel', (e) => {
+      if (!this.locked) return;
+      this.switchWeapon(e.deltaY > 0 ? 'deagle' : 'lmg');
+    }, { passive: true });
+
+    document.addEventListener('keydown', (e) => {
+      this.keys[e.code] = true;
+      if (e.code === 'Digit1') this.switchWeapon('lmg');
+      if (e.code === 'Digit2') this.switchWeapon('deagle');
+      if (e.code === 'KeyR') { this.audio.unlock(); this.reset(); }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (this.locked && this.grounded) {
+          this.vy = 4.4;
+          this.grounded = false;
+          this.audio.click(220, 0.05);
+        }
+      }
+    });
+    document.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
+  }
+
+  /* ---------- game actions ---------- */
+  switchWeapon(key) {
+    if (key === this.weaponKey || this.reloading) return;
+    this.weaponKey = key;
+    for (const k in this.weaponMeshes) this.weaponMeshes[k].visible = (k === key);
+    this.audio.switchClick();
+    this.updateHUD(true);
+  }
+
+  reset() {
+    this.state = 'READY';
+    this.t0 = 0; this.finalMs = 0;
+    this.bottles.reset();
+    // hide all fx
+    for (const t of this.fx.tracers) t.mesh.visible = false;
+    for (const f of this.fx.flashes) f.grp.visible = false;
+    for (const s of this.fx.shells) s.mesh.visible = false;
+    if (this.bottles._pool) for (const sh of this.bottles._pool) sh.mesh.visible = false;
+    this.ammo = { lmg: 100, deagle: 7 };
+    this.reloading = false;
+    this.firing = false;
+    this.recoilPitch = this.recoilYaw = 0;
+    this.el.timer.classList.remove('done');
+    this.el.finalMsg.style.display = 'none';
+    this.updateHUD(true);
+  }
+
+  tryFire() {
+    const now = performance.now();
+    const def = WEAPON_DEFS[this.weaponKey];
+    if (this.reloading) return;
+    if (now - this.lastShot < def.interval * 1000) return;
+    if (this.ammo[this.weaponKey] <= 0) { this.startReload(); return; }
+
+    this.lastShot = now;
+    this.ammo[this.weaponKey]--;
+    if (this.state === 'READY') {
+      this.state = 'RUNNING';
+      this.t0 = performance.now();
+    }
+
+    // --- two-stage raycast: camera-center -> world aim point ---
+    this.scene.updateMatrixWorld();
+    this.updateCameraTransform();
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const targets = [...this.bottles.hitMeshes(), ...this.backyard.rayTargets];
+    const hits = this.raycaster.intersectObjects(targets, false);
+    const aimPoint = hits.length
+      ? hits[0].point.clone()
+      : this.camera.position.clone().addScaledVector(this._forward(), 120);
+
+    // tracer from actual muzzle to aim point
+    const muzzleObj = this.weaponMeshes[this.weaponKey].userData.muzzle;
+    const mPos = new THREE.Vector3();
+    const mQuat = new THREE.Quaternion();
+    muzzleObj.getWorldPosition(mPos);
+    muzzleObj.getWorldQuaternion(mQuat);
+    this.fx.tracer(mPos, aimPoint);
+    this.fx.flash(mPos, mQuat, this.weaponKey === 'lmg' ? 0.8 : 1.2);
+    this.fx.shell(mPos, mQuat, this.weaponKey === 'deagle');
+    def.sound(this.audio);
+
+    // hit detection
+    if (hits.length && hits[0].object.userData.bottle) {
+      const bottle = hits[0].object.userData.bottle;
+      if (bottle.alive) {
+        this.bottles.shatter(bottle);
+        this.audio.glassShatter();
+        if (this.bottles.remaining() === 0) this.finishRound();
+        this.updateHUD(true);
+      }
+    }
+
+    // recoil + kick
+    this.recoilPitch += def.kick * (1 + Math.min(this.recoilPitch * 12, 1.6));
+    this.recoilYaw += (Math.random() - 0.5) * 2 * def.kickYaw;
+    this.spread += def.spread;
+    this.weaponKick = this.weaponKey === 'lmg' ? 0.035 : 0.07;
+
+    if (this.ammo[this.weaponKey] <= 0) this.startReload();
+    this.updateHUD(true);
+  }
+
+  startReload() {
+    if (this.reloading) return;
+    this.reloading = true;
+    this.reloadEnd = performance.now() + WEAPON_DEFS[this.weaponKey].reloadTime * 1000;
+    this.audio.reloadClick();
+  }
+
+  finishRound() {
+    this.state = 'DONE';
+    this.finalMs = performance.now() - this.t0;
+    this.el.timer.classList.add('done');
+    this.el.finalMsg.textContent = `ALL DOWN IN ${this.fmt(this.finalMs)} — PRESS R TO RESET`;
+    this.el.finalMsg.style.display = 'block';
+    this.firing = false;
+  }
+
+  /* ---------- helpers ---------- */
+  _forward() {
+    const p = this.pitch + this.recoilPitch;
+    return new THREE.Vector3(
+      -Math.sin(this.yaw) * Math.cos(p),
+      Math.sin(p),
+      -Math.cos(this.yaw) * Math.cos(p)
+    );
+  }
+
+  fmt(ms) {
+    const s = ms / 1000;
+    const m = Math.floor(s / 60);
+    const r = s - m * 60;
+    return m > 0 ? `${m}:${r.toFixed(3).padStart(6, '0')}` : r.toFixed(3).padStart(6, '0');
+  }
+
+  updateCameraTransform() {
+    const fwd = this._forward();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const shoulder = this.dummy.group.position.clone().add(new THREE.Vector3(0, 1.52, 0));
+    // hip-fire: over-the-shoulder cam
+    const hipPos = shoulder.clone()
+      .addScaledVector(fwd, -1.45)
+      .addScaledVector(right, 0.55);
+    const hipLook = shoulder.clone().addScaledVector(fwd, 25);
+    // ADS: camera moves onto the aim line just ahead of the head — zooms to the
+    // crosshair/target instead of staring at the character's back.
+    const adsPos = this.dummy.group.position.clone()
+      .add(new THREE.Vector3(0, 1.55, 0))
+      .addScaledVector(fwd, 0.45)
+      .addScaledVector(right, 0.12);
+    const adsLook = adsPos.clone().addScaledVector(fwd, 25);
+    const t = this.adsT;
+    this.camera.position.lerpVectors(hipPos, adsPos, t);
+    this.camera.lookAt(new THREE.Vector3().lerpVectors(hipLook, adsLook, t));
+  }
+
+  updateMovement(dt) {
+    const speed = 3.0;
+    const f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const r = new THREE.Vector3(-f.z, 0, f.x);
+    const move = new THREE.Vector3();
+    if (this.keys['KeyW']) move.add(f);
+    if (this.keys['KeyS']) move.sub(f);
+    if (this.keys['KeyD']) move.add(r);
+    if (this.keys['KeyA']) move.sub(r);
+    const moving = move.lengthSq() > 0;
+    if (moving) {
+      move.normalize().multiplyScalar(speed * dt);
+      const p = this.dummy.group.position;
+      p.add(move);
+      // clamp to patio box
+      p.x = THREE.MathUtils.clamp(p.x, -3.1, 3.1);
+      p.z = THREE.MathUtils.clamp(p.z, -0.8, 3.2);
+      this.walkT += dt;
+    }
+    this.dummy.walkPhase(this.walkT, moving);
+    return moving;
+  }
+
+  updateHUD(force = false) {
+    this.el.bottles.textContent = this.bottles.remaining();
+    const def = WEAPON_DEFS[this.weaponKey];
+    this.el.weapon.textContent = def.name;
+    this.el.ammo.textContent = this.reloading ? 'RELOADING…' : `${this.ammo[this.weaponKey]}/${def.mag}`;
+    this.el.ammo.className = 'ammo' + (this.reloading ? ' reloading' : '');
+  }
+
+  /* ---------- main loop ---------- */
+  frame() {
+    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const now = performance.now();
+
+    // ADS smoothing
+    this.adsT += ((this.adsOn && this.locked ? 1 : 0) - this.adsT) * Math.min(1, dt * 9);
+    const targetFov = THREE.MathUtils.lerp(65, 42, this.adsT);
+    if (Math.abs(this.camera.fov - targetFov) > 0.01) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    const moving = this.locked ? this.updateMovement(dt) : false;
+
+    // jump / gravity
+    if (!this.grounded || this.vy !== 0) {
+      this.vy -= 12.0 * dt;
+      this.dummy.group.position.y += this.vy * dt;
+      if (this.dummy.group.position.y <= this.baseY) {
+        this.dummy.group.position.y = this.baseY;
+        this.vy = 0;
+        this.grounded = true;
+      }
+    }
+
+    // character animation (soldier mixer or fallback)
+    this.dummy.update(dt, moving);
+
+    // auto fire (LMG)
+    if (this.firing && this.locked && WEAPON_DEFS[this.weaponKey].auto) this.tryFire();
+
+    // reload completion
+    if (this.reloading && now >= this.reloadEnd) {
+      this.reloading = false;
+      this.ammo[this.weaponKey] = WEAPON_DEFS[this.weaponKey].mag;
+      this.audio.click(1200, 0.1);
+      this.updateHUD(true);
+    }
+
+    // recoil recovery (frame-rate independent)
+    const decay = this.weaponKey === 'lmg' ? 2.6 : 9.0;
+    this.recoilPitch *= Math.exp(-dt * decay);
+    this.recoilYaw *= Math.exp(-dt * decay);
+    this.spread *= Math.exp(-dt * 8);
+    this.weaponKick *= Math.exp(-dt * 12);
+
+    // dummy + weapon pose
+    this.dummy.setAim(this.pitch + this.recoilPitch, this.yaw);
+    this.weaponMeshes[this.weaponKey].position.z = -this.weaponKick;
+    this.updateCameraTransform();
+
+    // world sim
+    this.bottles.update(dt);
+    this.fx.update(dt);
+
+    // timer HUD
+    if (this.state === 'RUNNING') this.el.timer.textContent = this.fmt(now - this.t0);
+    else if (this.state === 'DONE') this.el.timer.textContent = this.fmt(this.finalMs);
+    else this.el.timer.textContent = 'READY';
+
+    // crosshair spread
+    this.el.crosshair.style.setProperty('--sp', (6 + this.spread).toFixed(1) + 'px');
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+new Game();
+</script>
+</body>
+</html>

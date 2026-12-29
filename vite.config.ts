@@ -65,6 +65,10 @@ export default defineConfig(() => {
             __dirname,
             'graveyard/lgtm-sh/index.html'
           ),
+          'graveyard/backyard-shooter/index': path.resolve(
+            __dirname,
+            'graveyard/backyard-shooter/index.html'
+          ),
         },
       },
     },

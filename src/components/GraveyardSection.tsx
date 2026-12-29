@@ -3,6 +3,7 @@ import { Archive, ArrowUpRight, Gamepad2, Terminal, Tv } from 'lucide-react';
 import asteroidTileImage from '../assets/images/tile_asteroid_runner_1794774403102.jpg';
 import lumentvTileImage from '../assets/images/tile_lumentv_player_1794774403041.jpg';
 import lgtmTileImage from '../assets/images/tile_lgtm_terminal_1797901237203.jpg';
+import backyardTileImage from '../assets/images/tile_backyard_shooter.jpg';
 import { trackProjectClick } from '../utils/analytics';
 
 interface GraveyardAppItem {
@@ -58,6 +59,19 @@ const GRAVEYARD_APPS: GraveyardAppItem[] = [
     fallbackIcon: 'terminal',
     accentGradient: 'linear-gradient(135deg, #090D12 0%, #0F1F18 55%, #1E293B 100%)',
   },
+  {
+    id: 'backyard-shooter',
+    title: 'Backyard Bottle Shooter',
+    href: '/graveyard/backyard-shooter/',
+    category: '3D Shooter',
+    stack: 'Three.js · GLTF · Web Audio',
+    description:
+      'Third-person bottle shooter set in a fully procedural backyard. Two weapons, aim-down-sights, and a round timer — shatter all three bottles as fast as you can.',
+    image: backyardTileImage,
+    imageAlt: 'Backyard Bottle Shooter dark dusk shooting range artwork',
+    fallbackIcon: 'gamepad',
+    accentGradient: 'linear-gradient(135deg, #0F172A 0%, #1C1917 55%, #451A03 100%)',
+  },
 ];
 
 export const GraveyardSection: React.FC = () => {
@@ -98,7 +112,7 @@ export const GraveyardSection: React.FC = () => {
           </p>
         </header>
 
-        {/* Three-Tile Grid */}
+        {/* Tile Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {GRAVEYARD_APPS.map((app) => {
             const isBroken = Boolean(brokenImages[app.id]);
